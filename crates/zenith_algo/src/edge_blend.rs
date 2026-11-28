@@ -2536,6 +2536,9 @@ struct RimEnd {
     top: Point3,
     /// 端の平面の法線
     normal: Vec3,
+    /// 端の面が弧の側を向く凹んだ角（4-981）: 退いた点は P の直線の先でなく頂点の手前にあり、
+    /// 端の面に三角形を足し、P と端の面に頂点から退いた点までの直線を足す。
+    concave: bool,
 }
 
 /// 面のワイヤで、点に触れる稜（skip の id を除く）。
@@ -2738,10 +2741,25 @@ fn try_chamfer_arc_rim(
         }
         let t = -b - disc.sqrt();
         let t = if t > 1e-12 { t } else { -b + disc.sqrt() };
+        let mut concave = false;
         if !(t > 0.0) || t >= p_len * (1.0 - 1e-9) {
-            return refuse("the chamfer is longer than the line on the top face");
+            // 凹んだ角（4-981）: 端の平面が軸を含み、端の面の外向きが弧の側を向く
+            let arc_end = if (vertex - v0).norm() <= 1e-9 { &chain[0].0 } else { &chain[chain.len() - 1].0 };
+            let (a0, a1) = arc_end.curve.param_range();
+            let mid = arc_end.curve.evaluate(0.5 * (a0 + a1));
+            let mut tangent = up.cross(&radial(vertex));
+            if tangent.dot(&(mid - vertex)) < 0.0 {
+                tangent = -tangent;
+            }
+            let outward = if faces[ei].orientation.is_forward() { end_plane.normal } else { -end_plane.normal };
+            let radial_plane = end_plane.normal.dot(&radial(vertex)).abs() <= 1e-9 * scale;
+            if rim_concave_end_enabled() && t < -1e-12 && radial_plane && outward.dot(&tangent) > 1e-9 * scale {
+                concave = true;
+            } else {
+                return refuse("the chamfer is longer than the line on the top face");
+            }
         }
-        ends.push(RimEnd { vertex, face: ei, p_line, q_line, u, top: vertex + u * t, normal: end_plane.normal });
+        ends.push(RimEnd { vertex, face: ei, p_line, q_line, u, top: vertex + u * t, normal: end_plane.normal, concave });
     }
     if ends[0].face == ends[1].face {
         return refuse("both ends meet the same face");
@@ -2853,6 +2871,11 @@ fn try_chamfer_arc_rim(
     let mut hyperbolas = Vec::new();
     let mut exact_pcurves = Vec::new();
     for (k, end) in ends.iter().enumerate() {
+        if end.concave {
+            // 端の平面が軸を含む: 円錐との交わりは母線（4-981）
+            hyperbolas.push(Edge::line_between(vt[k].clone(), vb[k].clone())?);
+            continue;
+        }
         let Some((curve3, curve2)) = cone_plane_curves(
             &top_points,
             &bottom_points,
@@ -2874,8 +2897,21 @@ fn try_chamfer_arc_rim(
     let mut trimmed: BTreeMap<u64, Edge> = BTreeMap::new();
     let mut moves: Vec<(&Edge, Point3, &Vertex)> = Vec::new();
     for (k, end) in ends.iter().enumerate() {
-        moves.push((&end.p_line, end.vertex, &vt[k]));
+        if !end.concave {
+            moves.push((&end.p_line, end.vertex, &vt[k]));
+        }
         moves.push((&end.q_line, end.vertex, &vb[k]));
+    }
+    // 凹んだ端の、頂点から退いた点までの直線（4-981）
+    let mut steps: Vec<Option<Edge>> = Vec::new();
+    for (k, end) in ends.iter().enumerate() {
+        steps.push(if end.concave {
+            let apex = end.p_line.start_vertex.clone();
+            let apex = if (apex.point - end.vertex).norm() <= 1e-9 { apex } else { end.p_line.end_vertex.clone() };
+            Some(Edge::line_between(apex, vt[k].clone())?)
+        } else {
+            None
+        });
     }
     for (k, seam) in seams.iter().enumerate() {
         moves.push((seam, joints[k], &vj[k]));
@@ -2917,10 +2953,19 @@ fn try_chamfer_arc_rim(
             })
         };
         let is_end = ends.iter().any(|e| e.face == index);
+        let step_edges: Vec<&Edge> = steps.iter().flatten().collect();
         let mut rebuild = |wire: &Wire| -> Result<Wire, String> {
             let edges: Vec<OrientedEdge> = wire.edges.iter().filter_map(&mut substitute).collect();
             if is_end {
-                close_gap(edges, &[&hyperbolas[0], &hyperbolas[1]], &tol)
+                let mut candidates = vec![&hyperbolas[0], &hyperbolas[1]];
+                candidates.extend(step_edges.iter().copied());
+                if step_edges.is_empty() {
+                    close_gap(edges, &candidates, &tol)
+                } else {
+                    close_gaps(edges, &candidates, &tol)
+                }
+            } else if index == pi && !step_edges.is_empty() {
+                close_gaps(edges, &step_edges, &tol)
             } else {
                 Ok(Wire::new(edges))
             }
@@ -3384,4 +3429,50 @@ fn buried_patch_face(
         }
     }
     Ok(face)
+}
+
+/// 端の面が弧の側を向く凹んだ角で止まる円柱の縁の弧の面取り（HANDOVER 4-981、
+/// 既定オフ `ZENITH_RIM_CONCAVE_END=1`）。
+fn rim_concave_end_enabled() -> bool {
+    std::env::var("ZENITH_RIM_CONCAVE_END").is_ok_and(|v| v == "1")
+}
+
+/// `close_gap` を、一つの隙間を候補の辺を続けて埋める形に（4-981）。隙間の始めの点から
+/// 出る候補を順に足し、隙間の終わりに届くまで。
+fn close_gaps(edges: Vec<OrientedEdge>, candidates: &[&Edge], tol: &Tolerance) -> Result<Wire, String> {
+    let mut edges = edges;
+    let mut used: Vec<u64> = Vec::new();
+    let mut guard = 0;
+    'outer: loop {
+        guard += 1;
+        if guard > 16 {
+            return Err("A trimmed loop could not be closed".to_string());
+        }
+        let count = edges.len();
+        for position in 0..count {
+            let next = (position + 1) % count;
+            let end = edges[position].end_vertex().point;
+            let start = edges[next].start_vertex().point;
+            if (start - end).norm() <= tol.linear {
+                continue;
+            }
+            for candidate in candidates {
+                if used.contains(&candidate.id) {
+                    continue;
+                }
+                let oriented = if (candidate.start_vertex.point - end).norm() <= 1e-9 {
+                    OrientedEdge::forward((*candidate).clone())
+                } else if (candidate.end_vertex.point - end).norm() <= 1e-9 {
+                    OrientedEdge::reversed((*candidate).clone())
+                } else {
+                    continue;
+                };
+                used.push(candidate.id);
+                edges.insert(next, oriented);
+                continue 'outer;
+            }
+            return Err("A trimmed loop left a gap that neither end of the blend closes".to_string());
+        }
+        return Ok(Wire::new(edges));
+    }
 }
