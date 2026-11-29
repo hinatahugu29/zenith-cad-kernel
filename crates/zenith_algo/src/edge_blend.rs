@@ -3432,9 +3432,9 @@ fn buried_patch_face(
 }
 
 /// 端の面が弧の側を向く凹んだ角で止まる円柱の縁の弧の面取り（HANDOVER 4-981、
-/// 既定オフ `ZENITH_RIM_CONCAVE_END=1`）。
+/// 既定オン、`ZENITH_RIM_CONCAVE_END=0` で切る）。
 fn rim_concave_end_enabled() -> bool {
-    std::env::var("ZENITH_RIM_CONCAVE_END").is_ok_and(|v| v == "1")
+    std::env::var("ZENITH_RIM_CONCAVE_END").map_or(true, |v| v != "0")
 }
 
 /// `close_gap` を、一つの隙間を候補の辺を続けて埋める形に（4-981）。隙間の始めの点から
