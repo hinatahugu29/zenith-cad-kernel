@@ -2873,7 +2873,19 @@ fn try_chamfer_arc_rim(
     for (k, end) in ends.iter().enumerate() {
         if end.concave {
             // 端の平面が軸を含む: 円錐との交わりは母線（4-981）
-            hyperbolas.push(Edge::line_between(vt[k].clone(), vb[k].clone())?);
+            // 円錐の端の母線そのもの: p-curve は u 一定の厳密な直線（上の行 v=0 → 下の行 v=1）
+            let edge = Edge::line_between(vt[k].clone(), vb[k].clone())?;
+            let u_end = if k == 0 { knots.knots[0] } else { knots.knots[knots.knots.len() - 1] };
+            let curve2 = zenith_geom::NurbsCurve2 {
+                degree: 1,
+                control_points: vec![
+                    zenith_geom::ControlPoint2::new(zenith_math::Point2::new(u_end, 0.0), 1.0),
+                    zenith_geom::ControlPoint2::new(zenith_math::Point2::new(u_end, 1.0), 1.0),
+                ],
+                knots: KnotVector::clamped_uniform(2, 1),
+            };
+            exact_pcurves.push((edge.id, curve2));
+            hyperbolas.push(edge);
             continue;
         }
         let Some((curve3, curve2)) = cone_plane_curves(
@@ -2996,7 +3008,7 @@ fn try_chamfer_arc_rim(
         .zip(bottom_points.iter())
         .map(|(a, b)| vec![*a, *b])
         .collect();
-    let cone = NurbsSurface3::new(2, 1, rows, knots, KnotVector::clamped_uniform(2, 1))?;
+    let cone = NurbsSurface3::new(2, 1, rows, knots.clone(), KnotVector::clamped_uniform(2, 1))?;
     let mid_angle = 0.5 * (lo + hi);
     let outward = (x * mid_angle.cos() + y * mid_angle.sin()) + up;
     let ((u0, u1), (w0, w1)) = cone.param_range();
@@ -3018,6 +3030,40 @@ fn try_chamfer_arc_rim(
                 let flipped = (segment.curve.evaluate(f0) - exact.evaluate(e1)).norm()
                     + (segment.curve.evaluate(f1) - exact.evaluate(e0)).norm();
                 segment.curve = if same <= flipped { exact.clone() } else { reverse_bezier2(exact) };
+            } else if rim_exact_rows_enabled() && ends.iter().all(|e| e.concave) {
+                // 上の弧は行 v=0、下の弧は行 v=1 にそのまま乗る（4-983）: 当てはめの折れ線を
+                // その行の上の直線に置き換える（当てはめは v が 3e-9 ほどずれ、面積が欠ける）。
+                // 両端が凹んだ角（4-981）のときに限る: 部分の弧では u の直線と
+                // 3D の弧の媒介変数が合わない
+                let row = if segment.edge_id == top_arc.id {
+                    Some(0.0)
+                } else if pieces.iter().any(|p| p.id == segment.edge_id) {
+                    Some(1.0)
+                } else {
+                    None
+                };
+                if let Some(row) = row {
+                    let (f0, f1) = segment.curve.param_range();
+                    let (k0, k1) = (knots.knots[0], knots.knots[knots.knots.len() - 1]);
+                    let snap = |u: f64| {
+                        if (u - k0).abs() <= 1e-6 {
+                            k0
+                        } else if (u - k1).abs() <= 1e-6 {
+                            k1
+                        } else {
+                            u
+                        }
+                    };
+                    let (ua, ub) = (snap(segment.curve.evaluate(f0).x), snap(segment.curve.evaluate(f1).x));
+                    segment.curve = zenith_geom::NurbsCurve2 {
+                        degree: 1,
+                        control_points: vec![
+                            zenith_geom::ControlPoint2::new(zenith_math::Point2::new(ua, row), 1.0),
+                            zenith_geom::ControlPoint2::new(zenith_math::Point2::new(ub, row), 1.0),
+                        ],
+                        knots: KnotVector::clamped_uniform(2, 1),
+                    };
+                }
             }
         }
     }
@@ -3475,4 +3521,10 @@ fn close_gaps(edges: Vec<OrientedEdge>, candidates: &[&Edge], tol: &Tolerance) -
         }
         return Ok(Wire::new(edges));
     }
+}
+
+/// 円柱の縁の弧の面取りで、円錐の面の上下の弧の p-curve を行の上の厳密な直線に（HANDOVER 4-983、
+/// 既定オフ `ZENITH_RIM_EXACT_ROWS=1`）。
+fn rim_exact_rows_enabled() -> bool {
+    std::env::var("ZENITH_RIM_EXACT_ROWS").is_ok_and(|v| v == "1")
 }

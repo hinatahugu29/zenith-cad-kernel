@@ -67,3 +67,22 @@ fn rim_chamfer_ends_in_triangular_walls() {
         }
     }
 }
+
+/// 円錐の面の上下の弧の p-curve を行の上の厳密な直線にすると（4-983、`ZENITH_RIM_EXACT_ROWS=1`）、
+/// 後の体積の一定の差が消え、前の体積と同じ桁（1e-9）に収まる。
+#[test]
+fn exact_rows_close_the_volume_gap() {
+    std::env::set_var("ZENITH_RIM_CONCAVE_END", "1");
+    std::env::set_var("ZENITH_RIM_EXACT_ROWS", "1");
+    let s = boss();
+    let exact_before = 24000.0 + 720.0 * PI;
+    let params = TessellationParams { u_divisions: 64, v_divisions: 64 };
+    for id in rim_arcs(&s) {
+        for d in [0.5, 1.0, 2.0] {
+            let (after, _) = EdgeBlender::blend_edge(&s, id, BlendKind::Chamfer { distance: d }).unwrap();
+            let v = MassCalculator::compute_volume_from_brep(&after, &params);
+            let target = exact_before - removed(d);
+            assert!((v - target).abs() <= 1e-8, "edge {id} d={d}: {:.3e}", v - target);
+        }
+    }
+}
