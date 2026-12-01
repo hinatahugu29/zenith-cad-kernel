@@ -16651,7 +16651,7 @@ fn coincident_outline_edges(face_a: &Face, face_b: &Face, tol: &Tolerance) -> Ve
     // ここで**公差の中の端を束ねて、代表の点に書き換えます**。
     // **書き換える幅は 1e-9 程度**（測りました）で、公差の中です。
     let mut representatives: Vec<Point3> = Vec::new();
-    let mut represent = |point: Point3, representatives: &mut Vec<Point3>| -> Point3 {
+    let represent = |point: Point3, representatives: &mut Vec<Point3>| -> Point3 {
         match representatives
             .iter()
             .find(|existing| (*existing - point).norm() <= tol.linear)
