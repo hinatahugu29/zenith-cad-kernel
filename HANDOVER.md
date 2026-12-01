@@ -69086,3 +69086,4 @@ z まわりに 30 度回した箱との和（斜めの凹の縦稜・直角で�
 - 口オンの全体検証 `exactrows_on`: 844 passed / 0 failed、H8 1.551149 / 7.805801 / 2.295747、接触 175/8/0/0、fillet 815/34/0、上限 825/26/0、門は緑（contact quick は飛ばし）。
 - `rim_exact_rows_enabled` を `map_or(true, |v| v != "0")` に。`ZENITH_RIM_EXACT_ROWS=0` で切れる。
 - 既定オン後の全体検証 `exactrows_default`（環境変数なし）: 844 passed / 0 failed、H8 1.551149 / 7.805801 / 2.295747、接触 175/8/0/0、fillet 815/34/0、上限 825/26/0、門は緑（contact quick は飛ばし）。新しい基準。
+- 4-981 のテスト `rim_chamfer_ends_in_triangular_walls` の後の体積の許容を、絶対 1e-6 から 1e-8 に戻した（既定で通り、`ZENITH_RIM_EXACT_ROWS=0` では落ちる、計測済み）。

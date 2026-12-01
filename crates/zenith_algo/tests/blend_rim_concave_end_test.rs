@@ -62,8 +62,8 @@ fn rim_chamfer_ends_in_triangular_walls() {
             let target = exact_before - expected;
             eprintln!("edge {id} d={d}: 予測 {} 閉じた式 {expected} 後 {v} 期待 {target} 相対 {:.3e}", report.predicted_removed_volume, (v - target) / expected);
             assert!((report.predicted_removed_volume - expected).abs() <= 1e-9 * expected, "prediction");
-            // 削れる量によらず一定の 2e-7〜6e-7 の差が残る（実体の 3e-11 未満。4-981 の記録を参照）
-            assert!((v - target).abs() <= 1e-6, "after volume");
+            // 4-983 の厳密な行の p-curve（既定オン）で、前の体積と同じ桁（1e-9）に収まる
+            assert!((v - target).abs() <= 1e-8, "after volume");
         }
     }
 }
