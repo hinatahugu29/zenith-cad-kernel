@@ -69080,3 +69080,8 @@ z まわりに 30 度回した箱との和（斜めの凹の縦稜・直角で�
 - 初め両端が凹んでいない部分の弧（`blend_arc_rim_test` の 2 本）にも当てたら、u の直線と 3D の弧の媒介変数が合わず p-curve が 5e-2 ずれて壊れた。凹んだ角に限った。
 - 口オンの workspace テストは失敗なし、probe は fillet 815/34/0、chamfer 839/10/0、上限 825/26/0（基準と同じ）。
 - 口オフの全体検証 `exactrows`: 844 passed / 0 failed、H8 1.551149 / 7.805801 / 2.295747、接触 175/8/0/0、fillet 815/34/0、上限 825/26/0、門は緑（contact quick は飛ばし）。
+
+### 4-984. **4-983 の厳密な行の p-curve を既定オンに**（2026年12月1日）
+
+- 口オンの全体検証 `exactrows_on`: 844 passed / 0 failed、H8 1.551149 / 7.805801 / 2.295747、接触 175/8/0/0、fillet 815/34/0、上限 825/26/0、門は緑（contact quick は飛ばし）。
+- `rim_exact_rows_enabled` を `map_or(true, |v| v != "0")` に。`ZENITH_RIM_EXACT_ROWS=0` で切れる。

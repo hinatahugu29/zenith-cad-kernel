@@ -3524,7 +3524,7 @@ fn close_gaps(edges: Vec<OrientedEdge>, candidates: &[&Edge], tol: &Tolerance) -
 }
 
 /// 円柱の縁の弧の面取りで、円錐の面の上下の弧の p-curve を行の上の厳密な直線に（HANDOVER 4-983、
-/// 既定オフ `ZENITH_RIM_EXACT_ROWS=1`）。
+/// 既定オン、`ZENITH_RIM_EXACT_ROWS=0` で切る）。
 fn rim_exact_rows_enabled() -> bool {
-    std::env::var("ZENITH_RIM_EXACT_ROWS").is_ok_and(|v| v == "1")
+    std::env::var("ZENITH_RIM_EXACT_ROWS").map_or(true, |v| v != "0")
 }
