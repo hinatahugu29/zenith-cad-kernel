@@ -65,7 +65,7 @@ pub(crate) fn try_fillet_sphere_cap_rim(
 
     Ok(Some((
         result,
-        EdgeBlendReport {
+        EdgeBlendReport { approximation: None,
             dihedral_angle_deg: site.dihedral().to_degrees(),
             edge_length: TAU * site.rim_radius,
             setback: site.rim_radius - geometry.plane_radius,
@@ -88,7 +88,7 @@ pub(crate) fn try_chamfer_sphere_cap_rim(
 
     Ok(Some((
         result,
-        EdgeBlendReport {
+        EdgeBlendReport { approximation: None,
             dihedral_angle_deg: site.dihedral().to_degrees(),
             edge_length: TAU * site.rim_radius,
             setback: distance,

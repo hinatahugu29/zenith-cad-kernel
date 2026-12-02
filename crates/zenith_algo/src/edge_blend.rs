@@ -83,6 +83,8 @@ pub struct EdgeBlendReport {
     pub setback: f64,
     /// 閉じた式が予告する符号付き除去体積（正は除去、負は材料追加）
     pub predicted_removed_volume: f64,
+    /// 近似で作った曲線の、厳密な形からの離れの上限（実測）。厳密に作ったなら None（4-986）。
+    pub approximation: Option<f64>,
 }
 
 /// 稜の性質だけを見るための下調べ結果
@@ -129,7 +131,8 @@ impl EdgeBlender {
                     dihedral_angle_deg: site.dihedral.to_degrees(),
                     // 円柱に当たる端は面取りだけ（4-962）
                     max_fillet_radius: if site.cyl_end.is_some() {
-                        0.0
+                        // 近似のフィレット（4-986、既定オフ）が使えるなら直角の稜で後退と同じ
+                        if site.fillet_cyl_end_ok() { max_setback } else { 0.0 }
                     } else if site.cyl_side.is_some() {
                         site.cyl_side_max_fillet(max_setback)
                     } else {
@@ -422,7 +425,7 @@ impl EdgeBlender {
             }
         }
         let site = BlendSite::locate(solid, edge_id)?;
-        if site.cyl_end.is_some() && matches!(kind, BlendKind::Fillet { .. }) {
+        if site.cyl_end.is_some() && matches!(kind, BlendKind::Fillet { .. }) && !site.fillet_cyl_end_ok() {
             return Err(format!(
                 "Edge {edge_id} ends on a cylinder; only a chamfer is built there (the fillet end is not a rational curve)"
             ));
@@ -461,9 +464,19 @@ impl EdgeBlender {
             predicted_removed_volume: match section {
                 Some(s) => s.area * site.length,
                 None => {
-                    kind.removed_section_area(site.dihedral) * site.centroid_length(kind)
-                        + site.cyl_end.map_or(0.0, |c| c.lambda_moment(setback))
+                    let end = match (site.cyl_end, kind) {
+                        (Some(c), BlendKind::Fillet { .. }) => {
+                            c.fillet_moment(setback).ok_or("The fillet end volume could not be integrated")?
+                        }
+                        (Some(c), BlendKind::Chamfer { .. }) => c.lambda_moment(setback),
+                        (None, _) => 0.0,
+                    };
+                    kind.removed_section_area(site.dihedral) * site.centroid_length(kind) + end
                 }
+            },
+            approximation: match (site.cyl_end, kind) {
+                (Some(c), BlendKind::Fillet { .. }) => Some(fillet_end_curve(&c, setback)?.1),
+                _ => None,
             },
         };
 
@@ -750,6 +763,34 @@ struct CylEnd {
 }
 
 impl CylEnd {
+    /// 直角の稜のフィレットの断面の点（α=0 は円の面の接線、α=π/2 は側面の接線）を、
+    /// 円柱に当たるまで out へ滑らせた点（4-986）。閉じた式で厳密。
+    fn fillet_point(&self, s: f64, alpha: f64) -> Option<Point3> {
+        let (u, w) = (s * (1.0 - alpha.sin()), s * (1.0 - alpha.cos()));
+        Some(self.vertex + self.t_q * u + self.t_p * w + self.out * self.lambda(u)?)
+    }
+
+    /// ∫₀ˢ g(u) λ(u) du、g(u) = s − √(s² − (s−u)²)（直角の稜のフィレットの断面の、u での幅）。
+    /// u = s(1 − cos ψ) と置いて数値で積む（4-986）。
+    fn fillet_moment(&self, s: f64) -> Option<f64> {
+        let nodes = gauss_legendre(24);
+        let parts = 8;
+        let mut total = 0.0;
+        for part in 0..parts {
+            let (a, b) = (
+                std::f64::consts::FRAC_PI_2 * part as f64 / parts as f64,
+                std::f64::consts::FRAC_PI_2 * (part + 1) as f64 / parts as f64,
+            );
+            for &(xi, wi) in &nodes {
+                let psi = 0.5 * (a + b) + 0.5 * (b - a) * xi;
+                let u = s * (1.0 - psi.cos());
+                let g = s * (1.0 - psi.sin());
+                total += 0.5 * (b - a) * wi * g * self.lambda(u)? * s * psi.sin();
+            }
+        }
+        Some(total)
+    }
+
     /// 円の面で t_q に u 退いた点が、円柱に当たるまで out へ滑る量（u=0 で 0）
     fn lambda(&self, u: f64) -> Option<f64> {
         let rest = self.radius * self.radius - (u - self.cy) * (u - self.cy);
@@ -803,6 +844,14 @@ struct NeighbourTrim {
 }
 
 impl BlendSite {
+    /// 円柱に当たる端の近似のフィレット（4-986、既定オフ）が使えるか: 凸の直角の稜で、
+    /// 円の面と側面の内向きが直交する
+    fn fillet_cyl_end_ok(&self) -> bool {
+        fillet_cyl_end_enabled()
+            && (self.dihedral - std::f64::consts::FRAC_PI_2).abs() <= 1e-9
+            && self.cyl_end.is_some_and(|c| c.t_q.dot(&c.t_p).abs() <= 1e-9)
+    }
+
     fn locate(solid: &Solid, edge_id: u64) -> Result<Self, String> {
         let faces = &solid.outer_shell.faces;
 
@@ -1317,18 +1366,27 @@ impl BlendSite {
             let from = if c.circle_on_a { on_a.point } else { on_b.point };
             let patch_surface = if c.buried { Some(buried_cylinder_patch(c, setback)?) } else { None };
             let surface = patch_surface.as_ref().unwrap_or(surface);
-            let (curve3, curve2) = cylinder_end_curves(surface, c, setback, from)
-                .ok_or("The chamfer end could not be laid on the cylinder's own parameter")?;
+            let (curve3, curve2) = if matches!(kind, BlendKind::Fillet { .. }) {
+                // 近似のフィレット（4-986）: 端の曲線は当てはめ、p-curve は面が当てはめる
+                (fillet_end_curve(c, setback)?.0, None)
+            } else {
+                let (curve3, curve2) = cylinder_end_curves(surface, c, setback, from)
+                    .ok_or("The chamfer end could not be laid on the cylinder's own parameter")?;
+                (curve3, Some(curve2))
+            };
             // 曲線は円の面の側から側面の側へ。辺は on_a → on_b。
-            let (curve3, curve2) =
-                if c.circle_on_a { (curve3, curve2) } else { (curve3.reversed(), reverse_bezier2(&curve2)) };
+            let (curve3, curve2) = if c.circle_on_a {
+                (curve3, curve2)
+            } else {
+                (curve3.reversed(), curve2.map(|c2| reverse_bezier2(&c2)))
+            };
             let edge = Edge::new(curve3, on_a, on_b, 1e-6);
             if c.at_start {
                 corner_start = edge;
             } else {
                 corner_end = edge;
             }
-            cylinder_pcurve = Some(curve2);
+            cylinder_pcurve = curve2;
             if let Some(patch) = patch_surface {
                 let (on_a, on_b) =
                     if c.at_start { (a_start.clone(), b_start.clone()) } else { (a_end.clone(), b_end.clone()) };
@@ -1476,9 +1534,9 @@ impl BlendSite {
         }
 
         // 埋もれた側の新しい面（4-979）
-        if let (Some(c), Some((patch, arc, seam)), Some(exact)) = (&self.cyl_end, &buried, &cylinder_pcurve) {
+        if let (Some(c), Some((patch, arc, seam))) = (&self.cyl_end, &buried) {
             let corner = if c.at_start { &corner_start } else { &corner_end };
-            new_faces.push(buried_patch_face(c, patch.clone(), arc, corner, seam, exact)?);
+            new_faces.push(buried_patch_face(c, patch.clone(), arc, corner, seam, cylinder_pcurve.as_ref())?);
         }
 
         // ブレンド面そのもの
@@ -1503,6 +1561,14 @@ impl BlendSite {
         };
         let geometry = self.blend_geometry(kind, setback, &a_start, &a_end, &b_start, &b_end)?;
         new_faces.push(Face::simple(geometry, blend_wire));
+        // 近似のフィレットの端（4-986）: 端の曲線が乗る面の p-curve を、厳密な点の投影の補間に
+        if let (Some(c), BlendKind::Fillet { .. }) = (&self.cyl_end, kind) {
+            let corner_id = if c.at_start { corner_start.id } else { corner_end.id };
+            let points = fillet_end_points(c, setback, fillet_end_fit(c, setback)?.2)?;
+            for face in new_faces.iter_mut() {
+                replace_with_projected_pcurve(face, corner_id, &points);
+            }
+        }
 
         Solid::try_new(Shell::closed(new_faces), solid.inner_shells.clone(), &tol)
             .map_err(|err| err.to_string())
@@ -1575,19 +1641,23 @@ impl BlendSite {
                     Some(sec) => (sec.mid, sec.weight),
                     None => (Vec3::zeros(), (self.dihedral * 0.5).sin()),
                 };
+                let (mut bs, mut be, mut vs, mut ve, mut as_, mut ae) =
+                    (b_start.point, b_end.point, self.v_start, self.v_end, a_start.point, a_end.point);
+                // 円柱に当たる端（4-986）: 円筒の面を端の曲線の届く所まで延ばす
+                if let Some(c) = self.cyl_end {
+                    let shift = c.out * fillet_end_reach(&c, setback);
+                    let v = c.vertex + shift;
+                    let (pa, pb) = (v + self.t_a * setback, v + self.t_b * setback);
+                    if c.at_start {
+                        (as_, bs, vs) = (pa, pb, v);
+                    } else {
+                        (ae, be, ve) = (pa, pb, v);
+                    }
+                }
                 let rows_b_first = vec![
-                    vec![
-                        ControlPoint3::unweighted(b_start.point),
-                        ControlPoint3::unweighted(b_end.point),
-                    ],
-                    vec![
-                        ControlPoint3::new(self.v_start + mid, weight),
-                        ControlPoint3::new(self.v_end + mid, weight),
-                    ],
-                    vec![
-                        ControlPoint3::unweighted(a_start.point),
-                        ControlPoint3::unweighted(a_end.point),
-                    ],
+                    vec![ControlPoint3::unweighted(bs), ControlPoint3::unweighted(be)],
+                    vec![ControlPoint3::new(vs + mid, weight), ControlPoint3::new(ve + mid, weight)],
+                    vec![ControlPoint3::unweighted(as_), ControlPoint3::unweighted(ae)],
                 ];
                 let mut rows = rows_b_first;
                 let mut surface = NurbsSurface3::new(
@@ -3091,7 +3161,7 @@ fn try_chamfer_arc_rim(
     }
     Ok(Some((
         result,
-        EdgeBlendReport {
+        EdgeBlendReport { approximation: None,
             dihedral_angle_deg: 90.0,
             edge_length: radius * sweep,
             setback: s,
@@ -3423,7 +3493,7 @@ fn buried_patch_face(
     arc: &Edge,
     corner: &Edge,
     seam: &Edge,
-    exact: &zenith_geom::NurbsCurve2,
+    exact: Option<&zenith_geom::NurbsCurve2>,
 ) -> Result<Face, String> {
     // 頂点 → 退いた点（弧）→ 持ち上げた点（楕円）→ 頂点（縦の辺）
     let orient = |edge: &Edge, from: Point3| {
@@ -3463,7 +3533,7 @@ fn buried_patch_face(
     let mut face = Face::new(FaceGeometry::Nurbs(surface), Wire::new(edges), Vec::new(), orientation, 1e-6);
     if let Some(pcurves) = face.pcurves.as_mut() {
         for segment in pcurves.outer_loop.segments.iter_mut() {
-            if segment.edge_id == corner_id {
+            if let (true, Some(exact)) = (segment.edge_id == corner_id, exact) {
                 let (f0, f1) = segment.curve.param_range();
                 let (e0, e1) = exact.param_range();
                 let same = (segment.curve.evaluate(f0) - exact.evaluate(e0)).norm()
@@ -3527,4 +3597,147 @@ fn close_gaps(edges: Vec<OrientedEdge>, candidates: &[&Edge], tol: &Tolerance) -
 /// 既定オン、`ZENITH_RIM_EXACT_ROWS=0` で切る）。
 fn rim_exact_rows_enabled() -> bool {
     std::env::var("ZENITH_RIM_EXACT_ROWS").map_or(true, |v| v != "0")
+}
+
+/// 円柱に当たる端の近似のフィレット（HANDOVER 4-986、既定オフ `ZENITH_FILLET_CYL_END_APPROX=1`）。
+/// 端の曲線（フィレットの円筒と円柱の交わり）は有理でないので当てはめる。報告の
+/// `approximation` に厳密な点からの離れの上限を載せる。
+fn fillet_cyl_end_enabled() -> bool {
+    std::env::var("ZENITH_FILLET_CYL_END_APPROX").is_ok_and(|v| v == "1")
+}
+
+/// 端の曲線を、α の等分の 33 点で 3 次の補間に。離れは各区間の内側 8 点で厳密な点と
+/// 比べた最大（同じ α での離れなので、曲線までの距離の上限）。
+fn fillet_end_params(count: usize) -> Vec<f64> {
+    (0..count).map(|k| k as f64 / (count - 1) as f64).collect()
+}
+
+/// 端の曲線の節点（媒介変数 t ∈ [0, 1] の等分、α = π/2 · t、円の面の側から）
+fn fillet_end_points(c: &CylEnd, s: f64, count: usize) -> Result<Vec<Point3>, String> {
+    fillet_end_params(count)
+        .iter()
+        .map(|&t| c.fillet_point(s, std::f64::consts::FRAC_PI_2 * t))
+        .collect::<Option<Vec<Point3>>>()
+        .ok_or_else(|| "The fillet is wider than the cylinder it ends on".to_string())
+}
+
+/// 面の上の点を (u, v) へ（ニュートン法、最初は格子で近い所から）
+fn project_onto(surface: &NurbsSurface3, p: Point3, guess: Option<(f64, f64)>) -> Option<(f64, f64)> {
+    let ((u0, u1), (v0, v1)) = surface.param_range();
+    let (mut u, mut v) = guess.unwrap_or_else(|| {
+        let mut best = (f64::INFINITY, (u0, v0));
+        for i in 0..=24 {
+            for j in 0..=24 {
+                let (uu, vv) = (u0 + (u1 - u0) * i as f64 / 24.0, v0 + (v1 - v0) * j as f64 / 24.0);
+                let d = (surface.evaluate(uu, vv) - p).norm();
+                if d < best.0 {
+                    best = (d, (uu, vv));
+                }
+            }
+        }
+        best.1
+    });
+    for _ in 0..50 {
+        let (q, su, sv) = surface.evaluate_derivatives_1st(u, v);
+        let r = p - q;
+        let (a, b, d) = (su.dot(&su), su.dot(&sv), sv.dot(&sv));
+        let (e, f) = (su.dot(&r), sv.dot(&r));
+        let det = a * d - b * b;
+        if det.abs() <= 1e-300 {
+            return None;
+        }
+        let du = (e * d - b * f) / det;
+        let dv = (a * f - b * e) / det;
+        u = (u + du).clamp(u0, u1);
+        v = (v + dv).clamp(v0, v1);
+        if du.abs() + dv.abs() <= 1e-15 {
+            break;
+        }
+    }
+    ((surface.evaluate(u, v) - p).norm() <= 1e-6).then_some((u, v))
+}
+
+/// 面の輪の、辺 `edge_id` の p-curve を、節点の投影を 3D の曲線と同じ媒介変数・ノットで
+/// 3 次に補間したものに置き換える（4-986）。向きは当てはめの端点に合わせる。
+fn replace_with_projected_pcurve(face: &mut Face, edge_id: u64, points: &[Point3]) {
+    let FaceGeometry::Nurbs(surface) = &face.geometry else { return };
+    let surface = surface.clone();
+    let Some(pcurves) = face.pcurves.as_mut() else { return };
+    let params = fillet_end_params(points.len());
+    let knots = NurbsCurve3::interpolation_knots(&params, 3);
+    for segment in pcurves.outer_loop.segments.iter_mut().chain(pcurves.inner_loops.iter_mut().flat_map(|l| l.segments.iter_mut())) {
+        if segment.edge_id != edge_id {
+            continue;
+        }
+        let (f0, _) = segment.curve.param_range();
+        let first = segment.curve.evaluate(f0);
+        let mut uv: Vec<(f64, f64)> = Vec::with_capacity(points.len());
+        let mut guess = None;
+        for &p in points {
+            let Some(found) = project_onto(&surface, p, guess) else { return };
+            uv.push(found);
+            guess = Some(found);
+        }
+        let (start, end) = (uv[0], uv[uv.len() - 1]);
+        let flip = ((end.0 - first.x).powi(2) + (end.1 - first.y).powi(2))
+            < ((start.0 - first.x).powi(2) + (start.1 - first.y).powi(2));
+        if flip {
+            uv.reverse();
+        }
+        let lifted: Vec<Point3> = uv.iter().map(|&(u, v)| Point3::new(u, v, 0.0)).collect();
+        let Ok(curve) = NurbsCurve3::interpolate_points_with(3, &lifted, &params, &knots) else { return };
+        segment.curve = zenith_geom::NurbsCurve2 {
+            degree: 3,
+            control_points: curve
+                .control_points
+                .iter()
+                .map(|cp| zenith_geom::ControlPoint2::new(zenith_math::Point2::new(cp.point.x, cp.point.y), cp.weight))
+                .collect(),
+            knots: curve.knots.clone(),
+        };
+    }
+}
+
+/// 許容に入るまで節点を倍に（33 → 513）。返すのは曲線、離れ、節点の数。
+fn fillet_end_fit(c: &CylEnd, s: f64) -> Result<(NurbsCurve3, f64, usize), String> {
+    let mut last = String::new();
+    for count in [33, 65, 129, 257, 513] {
+        match fillet_end_curve_with(c, s, count) {
+            Ok((curve, error)) => return Ok((curve, error, count)),
+            Err(why) => last = why,
+        }
+    }
+    Err(last)
+}
+
+fn fillet_end_curve(c: &CylEnd, s: f64) -> Result<(NurbsCurve3, f64), String> {
+    fillet_end_fit(c, s).map(|(curve, error, _)| (curve, error))
+}
+
+fn fillet_end_curve_with(c: &CylEnd, s: f64, count: usize) -> Result<(NurbsCurve3, f64), String> {
+    let half = std::f64::consts::FRAC_PI_2;
+    let params = fillet_end_params(count);
+    let points = fillet_end_points(c, s, count)?;
+    let knots = NurbsCurve3::interpolation_knots(&params, 3);
+    let curve = NurbsCurve3::interpolate_points_with(3, &points, &params, &knots)?;
+    let mut error: f64 = 0.0;
+    for k in 0..count - 1 {
+        for j in 1..8 {
+            let a = params[k] + (params[k + 1] - params[k]) * j as f64 / 8.0;
+            let exact = c.fillet_point(s, half * a).ok_or("The fillet is wider than the cylinder it ends on")?;
+            error = error.max((curve.evaluate(a) - exact).norm());
+        }
+    }
+    if error > 1e-6 * s.max(1.0) {
+        return Err(format!("The fillet end could not be fitted closely enough (off by {error:.3e})"));
+    }
+    Ok((curve, error))
+}
+
+/// 円筒の面を端の側へ延ばす量: 端の曲線が out へ進む最大（λ(0)=0 を含むので 0 以上）に余裕
+fn fillet_end_reach(c: &CylEnd, s: f64) -> f64 {
+    let reach = (0..=32)
+        .filter_map(|k| c.lambda(s * k as f64 / 32.0))
+        .fold(0.0_f64, f64::max);
+    reach + 0.1 * s
 }

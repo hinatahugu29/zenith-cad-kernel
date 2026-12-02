@@ -37,7 +37,7 @@ pub(crate) fn try_fillet_slot_root(
     let result = site.apply(solid, SlotRootBlend::Fillet(radius))?;
     Ok(Some((
         result,
-        EdgeBlendReport {
+        EdgeBlendReport { approximation: None,
             dihedral_angle_deg: 270.0,
             edge_length: 2.0 * site.length + TAU * site.radius,
             setback: radius,
@@ -69,7 +69,7 @@ pub(crate) fn try_chamfer_slot_root(
     let result = site.apply(solid, SlotRootBlend::Chamfer(distance))?;
     Ok(Some((
         result,
-        EdgeBlendReport {
+        EdgeBlendReport { approximation: None,
             dihedral_angle_deg: 270.0,
             edge_length: 2.0 * site.length + TAU * site.radius,
             setback: distance,

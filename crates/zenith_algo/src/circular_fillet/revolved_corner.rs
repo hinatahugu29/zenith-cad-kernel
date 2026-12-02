@@ -559,7 +559,7 @@ fn run(solid: &Solid, edge_id: u64, kind: Kind) -> Result<Option<(Solid, EdgeBle
     let alpha = (u0.0 * u1.0 + u0.1 * u1.1).clamp(-1.0, 1.0).acos();
     Ok(Some((
         result,
-        EdgeBlendReport {
+        EdgeBlendReport { approximation: None,
             dihedral_angle_deg: 180.0 - alpha.to_degrees(),
             edge_length: TAU * site.p0.0,
             setback: norm(sub(sec.contact[0], site.p0)),

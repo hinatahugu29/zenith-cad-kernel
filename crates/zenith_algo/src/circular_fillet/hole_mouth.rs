@@ -35,7 +35,7 @@ pub(crate) fn try_fillet_hole_mouth(
     let result = site.apply(solid, HoleMouthBlend::Fillet(radius))?;
     Ok(Some((
         result,
-        EdgeBlendReport {
+        EdgeBlendReport { approximation: None,
             dihedral_angle_deg: 90.0,
             edge_length: TAU * site.hole_radius,
             setback: radius,
@@ -62,7 +62,7 @@ pub(crate) fn try_chamfer_hole_mouth(
     let result = site.apply(solid, HoleMouthBlend::Chamfer(distance))?;
     Ok(Some((
         result,
-        EdgeBlendReport {
+        EdgeBlendReport { approximation: None,
             dihedral_angle_deg: 90.0,
             edge_length: TAU * site.hole_radius,
             setback: distance,

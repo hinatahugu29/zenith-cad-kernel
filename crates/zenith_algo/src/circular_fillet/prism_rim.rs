@@ -112,7 +112,7 @@ fn try_blend(
     let result = site.apply(solid, blend)?;
     Ok(Some((
         result,
-        EdgeBlendReport {
+        EdgeBlendReport { approximation: None,
             dihedral_angle_deg: 90.0,
             edge_length: site.perimeter(),
             setback,

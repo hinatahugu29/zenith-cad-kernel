@@ -135,7 +135,7 @@ pub(crate) fn try_fillet_cylinder_rim(
     let removed = removed_volume(site.radius, fillet_radius);
     Ok(Some((
         result,
-        EdgeBlendReport {
+        EdgeBlendReport { approximation: None,
             dihedral_angle_deg: 90.0,
             // Selecting one patch edge propagates over the complete smooth
             // circular chain, matching normal CAD edge-filleting semantics.
@@ -171,7 +171,7 @@ pub(crate) fn try_chamfer_cylinder_rim(
     let removed = chamfer_removed_volume(site.radius, distance);
     Ok(Some((
         result,
-        EdgeBlendReport {
+        EdgeBlendReport { approximation: None,
             dihedral_angle_deg: 90.0,
             edge_length: std::f64::consts::TAU * site.radius,
             setback: distance,

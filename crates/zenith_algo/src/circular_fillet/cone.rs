@@ -113,7 +113,7 @@ pub(crate) fn try_fillet_conical_rim(
 
     Ok(Some((
         result,
-        EdgeBlendReport {
+        EdgeBlendReport { approximation: None,
             dihedral_angle_deg: geometry.dihedral().to_degrees(),
             edge_length: std::f64::consts::TAU * site.selected_radius,
             setback: geometry.cap_setback(),
@@ -141,7 +141,7 @@ pub(crate) fn try_chamfer_conical_rim(
 
     Ok(Some((
         result,
-        EdgeBlendReport {
+        EdgeBlendReport { approximation: None,
             dihedral_angle_deg: geometry.dihedral().to_degrees(),
             edge_length: std::f64::consts::TAU * site.selected_radius,
             setback: distance,

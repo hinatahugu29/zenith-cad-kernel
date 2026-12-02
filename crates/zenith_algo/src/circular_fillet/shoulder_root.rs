@@ -39,7 +39,7 @@ pub(crate) fn try_fillet_shoulder_root(
     let result = site.apply(solid, ShoulderRootBlend::Fillet(radius))?;
     Ok(Some((
         result,
-        EdgeBlendReport {
+        EdgeBlendReport { approximation: None,
             dihedral_angle_deg: 270.0 + site.slope.atan().to_degrees(),
             edge_length: TAU * site.root_radius,
             setback: radius,
@@ -72,7 +72,7 @@ pub(crate) fn try_chamfer_shoulder_root(
     let result = site.apply(solid, ShoulderRootBlend::Chamfer(distance))?;
     Ok(Some((
         result,
-        EdgeBlendReport {
+        EdgeBlendReport { approximation: None,
             dihedral_angle_deg: 270.0 + site.slope.atan().to_degrees(),
             edge_length: TAU * site.root_radius,
             setback: distance,

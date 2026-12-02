@@ -648,7 +648,7 @@ fn run(solid: &Solid, edge_id: u64, kind: Kind) -> Result<Option<(Solid, EdgeBle
     let _ = site.to2(site.center);
     Ok(Some((
         result,
-        EdgeBlendReport {
+        EdgeBlendReport { approximation: None,
             dihedral_angle_deg: {
                 let t = match site.profile {
                     Profile::Line { f, .. } => sub(f, p0),
