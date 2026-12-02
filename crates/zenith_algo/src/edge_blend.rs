@@ -3599,11 +3599,11 @@ fn rim_exact_rows_enabled() -> bool {
     std::env::var("ZENITH_RIM_EXACT_ROWS").map_or(true, |v| v != "0")
 }
 
-/// 円柱に当たる端の近似のフィレット（HANDOVER 4-986、既定オフ `ZENITH_FILLET_CYL_END_APPROX=1`）。
+/// 円柱に当たる端の近似のフィレット（HANDOVER 4-986、既定オン、`ZENITH_FILLET_CYL_END_APPROX=0` で切る）。
 /// 端の曲線（フィレットの円筒と円柱の交わり）は有理でないので当てはめる。報告の
 /// `approximation` に厳密な点からの離れの上限を載せる。
 fn fillet_cyl_end_enabled() -> bool {
-    std::env::var("ZENITH_FILLET_CYL_END_APPROX").is_ok_and(|v| v == "1")
+    std::env::var("ZENITH_FILLET_CYL_END_APPROX").map_or(true, |v| v != "0")
 }
 
 /// 端の曲線を、α の等分の 33 点で 3 次の補間に。離れは各区間の内側 8 点で厳密な点と

@@ -55,8 +55,14 @@ fn chamfer_retreats_onto_the_buried_half() {
     let exact_before = 24000.0 + 720.0 * PI;
     for id in edges {
         let listed = EdgeBlender::blendability(&s, id).unwrap();
-        assert_eq!(listed.max_fillet_radius, 0.0, "only a chamfer is built at a cylinder end");
-        assert!(EdgeBlender::fillet_edge(&s, id, 1.0).is_err());
+        // フィレットは断るか、近似（4-986）で作るなら離れを報告する（体積は blend_fillet_cyl_end_approx_test）
+        match EdgeBlender::blend_edge(&s, id, BlendKind::Fillet { radius: 1.0 }) {
+            Err(_) => assert_eq!(listed.max_fillet_radius, 0.0, "a refused fillet must not be listed"),
+            Ok((_, report)) => {
+                assert!(listed.max_fillet_radius >= 1.0, "{listed:?}");
+                assert!(report.approximation.is_some_and(|e| e <= 1e-6), "{:?}", report.approximation);
+            }
+        }
         for d in [0.5, 1.0, 2.0] {
             let (after, report) = EdgeBlender::blend_edge(&s, id, BlendKind::Chamfer { distance: d }).unwrap();
             let v = MassCalculator::compute_volume_from_brep(&after, &TessellationParams { u_divisions: 64, v_divisions: 64 });

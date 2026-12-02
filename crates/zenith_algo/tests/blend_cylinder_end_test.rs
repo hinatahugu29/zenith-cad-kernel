@@ -65,7 +65,12 @@ fn chamfer_ending_on_a_cylinder() {
     let expected = expected_removed(1.0);
     assert!((report.predicted_removed_volume - expected).abs() <= 1e-9 * expected, "予測 {} 期待 {expected}", report.predicted_removed_volume);
     assert!((removed - expected).abs() <= 1e-7 * expected, "削れた {removed} 期待 {expected}");
-    // フィレットは端が有理曲線にならないので断る
-    let fillet = EdgeBlender::blend_edge(&solid, edge, BlendKind::Fillet { radius: 1.0 });
-    assert!(fillet.is_err());
+    // フィレットは端が有理曲線にならない。断るか、近似（4-986）で作るなら離れを報告し、
+    // 削る量は同じ後退の面取りより少ない
+    if let Ok((after, report)) = EdgeBlender::blend_edge(&solid, edge, BlendKind::Fillet { radius: 1.0 }) {
+        assert!(report.approximation.is_some_and(|e| e <= 1e-6), "{:?}", report.approximation);
+        let cut = volume(&solid) - volume(&after);
+        assert!(cut > 0.0 && cut < expected, "削れた {cut} 面取り {expected}");
+        assert!((report.predicted_removed_volume - cut).abs() <= 1e-6 * cut, "予測 {} 削れた {cut}", report.predicted_removed_volume);
+    }
 }
