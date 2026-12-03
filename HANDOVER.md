@@ -69127,3 +69127,5 @@ z まわりに 30 度回した箱との和（斜めの凹の縦稜・直角で�
 口オンの事前計測（全体検証ではない）: fillet 831/18/0、上限 841/10/0。workspace のテストは 843/2 で、落ちる 2 本（`blend_cylinder_buried_end_test.rs:58`、`blend_cylinder_end_test.rs:70`）は円柱の端のフィレットの断りを確かめる番人。昇格の前に「断るか正しく作る」に書き換える。
 
 口オンの全体検証 `fillapprox_on`（計測済み）: H8 1.551149 / 7.805801 / 2.295747、contact 175/8、fillet 831/18/0、上限 841/10/0。テストは 33 passed / 1 failed（番人 `blend_cylinder_buried_end_test`）で、門も同じ番人で落ちた（GATES_RC=1）。番人 2 本（`blend_cylinder_buried_end_test`、`blend_cylinder_end_test`）を「断るか、近似で作るなら離れを報告し体積が合う」に書き換え、口オン／オフの両方で通ることを確かめて既定オンに昇格（`map_or(true, |v| v != "0")`）。昇格後の workspace のテストは 845 passed / 0 failed。既定の全体検証は `fillapprox_default`。
+
+既定オン後の全体検証 `fillapprox_default`（計測済み）: 845 passed / 0 failed、H8 1.551149 / 7.805801 / 2.295747、contact 175/8、fillet 831/18/0、上限 841/10/0、門は緑（contact quick を飛ばし、全体の contact probe で確認）。これが新しい基準。
