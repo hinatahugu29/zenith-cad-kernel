@@ -69129,3 +69129,22 @@ z まわりに 30 度回した箱との和（斜めの凹の縦稜・直角で�
 口オンの全体検証 `fillapprox_on`（計測済み）: H8 1.551149 / 7.805801 / 2.295747、contact 175/8、fillet 831/18/0、上限 841/10/0。テストは 33 passed / 1 failed（番人 `blend_cylinder_buried_end_test`）で、門も同じ番人で落ちた（GATES_RC=1）。番人 2 本（`blend_cylinder_buried_end_test`、`blend_cylinder_end_test`）を「断るか、近似で作るなら離れを報告し体積が合う」に書き換え、口オン／オフの両方で通ることを確かめて既定オンに昇格（`map_or(true, |v| v != "0")`）。昇格後の workspace のテストは 845 passed / 0 failed。既定の全体検証は `fillapprox_default`。
 
 既定オン後の全体検証 `fillapprox_default`（計測済み）: 845 passed / 0 failed、H8 1.551149 / 7.805801 / 2.295747、contact 175/8、fillet 831/18/0、上限 841/10/0、門は緑（contact quick を飛ばし、全体の contact probe で確認）。これが新しい基準。
+
+### 4-987. **縁の円弧の近似のフィレット（既定オフ `ZENITH_ARC_RIM_FILLET_APPROX=1`）**（2026年12月4日）
+
+4-985 の残り 8 本（平面×円柱の部分円弧の縁）のフィレットの口。既定オフで、既定の挙動は変わらない。
+
+- `try_chamfer_arc_rim` を `try_blend_arc_rim(…, fillet)` に広げた。フィレットの面はトーラス（u＝回転、v＝子午線、有理 2 次で厳密）。
+- 凸の端（側面に斜めに当たる）: トーラスと平面の交わりは有理でない。厳密な点（`torus_end_point`）を 3 次で補間し（`fit_exact_curve`、4-986 と同じ倍々の節点）、離れを `approximation` に載せる。p-curve は厳密な 2049 点を面へ投影した折れ線（`replace_with_projected_pcurve(…, true)`）。3 次の p-curve だと、トーラスの u が 3D で約 37 倍に伸びるため、テッセレータの uv の標本で後の体積が相対 1.4e-4 ずれた。
+- 凹んだ端: 端の曲線は有理 2 次で厳密（近似なし、`approximation` は None）。
+- 予測の体積: ∫ s(1−cos φ)·r·Θ(r)·s·cos φ dφ、r = r_top + s·sin φ（Gauss 24 点 × 8 区間）。
+- `max_fillet_radius` は口オンのとき 40 回の二分法 × 0.999。
+- 別件: u を子午線に取ったトーラスは解析の回転面の経路で面積が誤る（114.7646 対 厳密 114.5961）。タスクに切り出し済み。
+
+テスト `blend_arc_rim_fillet_approx_test`（口オン）:
+- D字ブロックの部分円弧 × ρ 0.5/1/2: 予測とシンプソンの差は相対 1e-9 以内、後の体積の差は相対 −2.7e-7〜−9.0e-7（許容 2e-6。トーラスの面の折れ線の弦で面積 +1.2e-6 の見込み）、近似の離れ 1.2e-7〜5.2e-7。
+- ボスの凹んだ端の 4 本: 近似なし、後の体積の差は約 1e-9。
+
+workspace のテスト（計測済み）: 口オン 847/0、口オフ 847/0。
+
+口オフの全体検証 `arcfillet`（計測済み）: 847 passed / 0 failed、H8 1.551149 / 7.805801 / 2.295747、contact 175/8、fillet 831/18/0、上限 841/10/0、門は緑（contact quick を飛ばした）。基準と同じ。次は口オンの全体検証 `arcfillet_on`。

@@ -417,7 +417,10 @@ impl EdgeBlender {
                 return Ok(result);
             }
         }
-        if let BlendKind::Fillet { .. } = kind {
+        if let BlendKind::Fillet { radius } = kind {
+            if let Some(result) = try_blend_arc_rim(solid, edge_id, radius, true)? {
+                return Ok(result);
+            }
             if arc_rim_blendable(solid, edge_id).is_some() {
                 return Err(format!(
                     "Edge {edge_id} is a cylinder rim arc ending on side faces; only a chamfer is built there (the fillet end is not a rational curve)"
@@ -1566,7 +1569,7 @@ impl BlendSite {
             let corner_id = if c.at_start { corner_start.id } else { corner_end.id };
             let points = fillet_end_points(c, setback, fillet_end_fit(c, setback)?.2)?;
             for face in new_faces.iter_mut() {
-                replace_with_projected_pcurve(face, corner_id, &points);
+                replace_with_projected_pcurve(face, corner_id, &points, false);
             }
         }
 
@@ -2638,7 +2641,17 @@ fn try_chamfer_arc_rim(
     edge_id: u64,
     s: f64,
 ) -> Result<Option<(Solid, EdgeBlendReport)>, String> {
-    if !arc_rim_chamfer_enabled() {
+    try_blend_arc_rim(solid, edge_id, s, false)
+}
+
+/// 縁の弧の面取り（`fillet` が false）か、近似のフィレット（true、4-987）。
+fn try_blend_arc_rim(
+    solid: &Solid,
+    edge_id: u64,
+    s: f64,
+    fillet: bool,
+) -> Result<Option<(Solid, EdgeBlendReport)>, String> {
+    if !arc_rim_chamfer_enabled() || (fillet && !arc_rim_fillet_enabled()) {
         return Ok(None);
     }
     let tol = Tolerance::default();
@@ -2940,7 +2953,64 @@ fn try_chamfer_arc_rim(
     let (bottom_points, _) = circle_span(low, radius, x, y, lo, hi);
     let mut hyperbolas = Vec::new();
     let mut exact_pcurves = Vec::new();
+    // 近似のフィレットの端（4-987）: 辺の id、節点、当てはめの離れ
+    let mut fitted_ends: Vec<(u64, Vec<Point3>)> = Vec::new();
+    let mut approximation: Option<f64> = None;
+    // 円環の断面の点（α=0 は上の面の接線 r = R−s、α=π/2 は円柱の接線 r = R）を端の平面へ
+    let torus_end_point = |end: &RimEnd, alpha: f64| -> Option<Point3> {
+        let r = if alpha >= std::f64::consts::FRAC_PI_2 { radius } else { r_top + s * alpha.sin() };
+        let (on_cone, _) = conic_point(end, r)?;
+        // conic_point は高さ z0 − s + R − r。円環は z0 − s(1 − cos α)
+        Some(on_cone + up * (s - (radius - r)) - up * (s * (1.0 - alpha.cos())))
+    };
     for (k, end) in ends.iter().enumerate() {
+        if fillet && end.concave {
+            // 端の平面が軸を含む: 円環との交わりは子午線の四分円（厳密、有理2次）。
+            // 3D の媒介変数は円環の v と同じなので p-curve は u 一定の直線。
+            let half = std::f64::consts::FRAC_PI_2;
+            let curve3 = NurbsCurve3::new(
+                2,
+                vec![
+                    ControlPoint3::unweighted(end.top),
+                    ControlPoint3::new(end.vertex, (half * 0.5).cos()),
+                    ControlPoint3::unweighted(end.vertex - up * s),
+                ],
+                KnotVector::clamped_uniform(3, 2),
+            )?;
+            let edge = Edge::new(curve3, vt[k].clone(), vb[k].clone(), 1e-6);
+            let u_end = if k == 0 { knots.knots[0] } else { knots.knots[knots.knots.len() - 1] };
+            let curve2 = zenith_geom::NurbsCurve2 {
+                degree: 1,
+                control_points: vec![
+                    zenith_geom::ControlPoint2::new(zenith_math::Point2::new(u_end, 0.0), 1.0),
+                    zenith_geom::ControlPoint2::new(zenith_math::Point2::new(u_end, 1.0), 1.0),
+                ],
+                knots: KnotVector::clamped_uniform(2, 1),
+            };
+            exact_pcurves.push((edge.id, curve2));
+            hyperbolas.push(edge);
+            continue;
+        }
+        if fillet {
+            let point = |t: f64| torus_end_point(end, std::f64::consts::FRAC_PI_2 * t);
+            let Ok((curve3, error, _)) = fit_exact_curve(&point, s) else {
+                return refuse("the fillet end could not be fitted closely enough");
+            };
+            // p-curve は厳密な点を 2049 個投影した折れ線（4-987）。円環の面は三角形の求積に
+            // 回り、そこは 3 次の p-curve を uv のたわみ（3D で数十倍に伸びる）で粗く取るので
+            // 面積が 7.8e-4 ずれた。1 次なら制御点がそのまま境界になる。点を 4097 以上に
+            // 増やすと三角化が崩れて逆に悪くなる（計測: 513 で +1.7e-5、1025 で +4.3e-6、
+            // 2049 で +1.2e-6、4097 で +6.1e-6、ρ=2 の面積 114.596）。
+            let points: Vec<Point3> = match fillet_end_params(2049).iter().map(|&t| point(t)).collect() {
+                Some(points) => points,
+                None => return refuse("the fillet end leaves the line on the top face"),
+            };
+            approximation = Some(approximation.unwrap_or(0.0).max(error));
+            let edge = Edge::new(curve3, vt[k].clone(), vb[k].clone(), 1e-6);
+            fitted_ends.push((edge.id, points));
+            hyperbolas.push(edge);
+            continue;
+        }
         if end.concave {
             // 端の平面が軸を含む: 円錐との交わりは母線（4-981）
             // 円錐の端の母線そのもの: p-curve は u 一定の厳密な直線（上の行 v=0 → 下の行 v=1）
@@ -3073,12 +3143,28 @@ fn try_chamfer_arc_rim(
         cone_edges.extend(pieces.iter().rev().map(|p| OrientedEdge::reversed(p.clone())));
         cone_edges.push(OrientedEdge::reversed(hyperbolas[0].clone()));
     }
-    let rows: Vec<Vec<ControlPoint3>> = top_points
-        .iter()
-        .zip(bottom_points.iter())
-        .map(|(a, b)| vec![*a, *b])
-        .collect();
-    let cone = NurbsSurface3::new(2, 1, rows, knots.clone(), KnotVector::clamped_uniform(2, 1))?;
+    let cone = if fillet {
+        // 円環の帯（4-987）: 断面は (R−s, z0) → 角 (R, z0) → (R, z0−s) の四分円
+        let (mid_points, _) = circle_span(centre, radius, x, y, lo, hi);
+        let w = std::f64::consts::FRAC_PI_4.cos();
+        // u が回る向き、v が子午線（円錐と同じ並び）。u を子午線にすると質量の解析の
+        // 回転面の道に乗るが、その道はこの面の面積を 114.7646（閉じた式 114.5961）と
+        // 返した（4-987 で計測、別の課題）
+        let rows: Vec<Vec<ControlPoint3>> = top_points
+            .iter()
+            .zip(mid_points.iter())
+            .zip(bottom_points.iter())
+            .map(|((a, m), b)| vec![*a, ControlPoint3::new(m.point, m.weight * w), *b])
+            .collect();
+        NurbsSurface3::new(2, 2, rows, knots.clone(), KnotVector::clamped_uniform(3, 2))?
+    } else {
+        let rows: Vec<Vec<ControlPoint3>> = top_points
+            .iter()
+            .zip(bottom_points.iter())
+            .map(|(a, b)| vec![*a, *b])
+            .collect();
+        NurbsSurface3::new(2, 1, rows, knots.clone(), KnotVector::clamped_uniform(2, 1))?
+    };
     let mid_angle = 0.5 * (lo + hi);
     let outward = (x * mid_angle.cos() + y * mid_angle.sin()) + up;
     let ((u0, u1), (w0, w1)) = cone.param_range();
@@ -3138,6 +3224,12 @@ fn try_chamfer_arc_rim(
         }
     }
     new_faces.push(cone_face);
+    // 当てはめの端の p-curve を、厳密な点の投影の補間に（4-986 と同じ）
+    for (id, points) in &fitted_ends {
+        for face in new_faces.iter_mut() {
+            replace_with_projected_pcurve(face, *id, points, true);
+        }
+    }
     let result = Solid::try_new(Shell::closed(new_faces), solid.inner_shells.clone(), &tol)
         .map_err(|err| err.to_string())?;
 
@@ -3149,7 +3241,20 @@ fn try_chamfer_arc_rim(
     };
     let mut predicted = 0.0;
     let nodes = gauss_legendre(24);
-    let parts = 4;
+    let parts = if fillet { 0 } else { 4 };
+    if fillet {
+        // ∫ (s − √(s² − (r − r_top)²)) r Θ(r) dr を r = r_top + s sin φ で（4-987）
+        let half = std::f64::consts::FRAC_PI_2;
+        for part in 0..8 {
+            let (a, b) = (half * part as f64 / 8.0, half * (part + 1) as f64 / 8.0);
+            for &(xi, wi) in &nodes {
+                let phi = 0.5 * (a + b) + 0.5 * (b - a) * xi;
+                let r = r_top + s * phi.sin();
+                let th = theta(r).ok_or("the removed volume could not be integrated")?;
+                predicted += 0.5 * (b - a) * wi * s * (1.0 - phi.cos()) * r * th * s * phi.cos();
+            }
+        }
+    }
     for part in 0..parts {
         let a = r_top + s * part as f64 / parts as f64;
         let b = r_top + s * (part + 1) as f64 / parts as f64;
@@ -3161,7 +3266,7 @@ fn try_chamfer_arc_rim(
     }
     Ok(Some((
         result,
-        EdgeBlendReport { approximation: None,
+        EdgeBlendReport { approximation,
             dihedral_angle_deg: 90.0,
             edge_length: radius * sweep,
             setback: s,
@@ -3357,11 +3462,25 @@ fn arc_rim_blendable(solid: &Solid, edge_id: u64) -> Option<BlendableEdge> {
         }
     }
     let (_, report) = try_chamfer_arc_rim(solid, edge_id, radius * 1e-6).ok()??;
+    // 近似のフィレット（4-987、既定オフ）: 作れるかで同じく二分
+    let mut fillet_max = 0.0;
+    if arc_rim_fillet_enabled() && matches!(try_blend_arc_rim(solid, edge_id, radius * 1e-3, true), Ok(Some(_))) {
+        let (mut flo, mut fhi) = (radius * 1e-3, radius);
+        for _ in 0..40 {
+            let mid = 0.5 * (flo + fhi);
+            if matches!(try_blend_arc_rim(solid, edge_id, mid, true), Ok(Some(_))) {
+                flo = mid;
+            } else {
+                fhi = mid;
+            }
+        }
+        fillet_max = flo * 0.999;
+    }
     Some(BlendableEdge {
         edge_id,
         length: report.edge_length,
         dihedral_angle_deg: 90.0,
-        max_fillet_radius: 0.0,
+        max_fillet_radius: fillet_max,
         max_chamfer_distance: lo * 0.999,
     })
 }
@@ -3659,7 +3778,7 @@ fn project_onto(surface: &NurbsSurface3, p: Point3, guess: Option<(f64, f64)>) -
 
 /// 面の輪の、辺 `edge_id` の p-curve を、節点の投影を 3D の曲線と同じ媒介変数・ノットで
 /// 3 次に補間したものに置き換える（4-986）。向きは当てはめの端点に合わせる。
-fn replace_with_projected_pcurve(face: &mut Face, edge_id: u64, points: &[Point3]) {
+fn replace_with_projected_pcurve(face: &mut Face, edge_id: u64, points: &[Point3], polyline: bool) {
     let FaceGeometry::Nurbs(surface) = &face.geometry else { return };
     let surface = surface.clone();
     let Some(pcurves) = face.pcurves.as_mut() else { return };
@@ -3674,7 +3793,12 @@ fn replace_with_projected_pcurve(face: &mut Face, edge_id: u64, points: &[Point3
         let mut uv: Vec<(f64, f64)> = Vec::with_capacity(points.len());
         let mut guess = None;
         for &p in points {
-            let Some(found) = project_onto(&surface, p, guess) else { return };
+            let Some(found) = project_onto(&surface, p, guess) else {
+                if std::env::var("ZENITH_PROJ_WHY").is_ok_and(|v| v == "1") {
+                    eprintln!("PCURVE 投影に失敗 edge {edge_id} 点 {p:?}");
+                }
+                return;
+            };
             uv.push(found);
             guess = Some(found);
         }
@@ -3684,8 +3808,20 @@ fn replace_with_projected_pcurve(face: &mut Face, edge_id: u64, points: &[Point3
         if flip {
             uv.reverse();
         }
+        if polyline {
+            // 1 次の p-curve は制御点がそのまま境界になる（テッセレーションが取り直さない）
+            segment.curve = zenith_geom::NurbsCurve2 {
+                degree: 1,
+                control_points: uv.iter().map(|&(u, v)| zenith_geom::ControlPoint2::new(zenith_math::Point2::new(u, v), 1.0)).collect(),
+                knots: KnotVector::clamped_uniform(uv.len(), 1),
+            };
+            continue;
+        }
         let lifted: Vec<Point3> = uv.iter().map(|&(u, v)| Point3::new(u, v, 0.0)).collect();
         let Ok(curve) = NurbsCurve3::interpolate_points_with(3, &lifted, &params, &knots) else { return };
+        if std::env::var("ZENITH_PROJ_WHY").is_ok_and(|v| v == "1") {
+            eprintln!("PCURVE 置換 edge {edge_id} 点 {} 始 {:?} 終 {:?}", points.len(), uv[0], uv[uv.len() - 1]);
+        }
         segment.curve = zenith_geom::NurbsCurve2 {
             degree: 3,
             control_points: curve
@@ -3740,4 +3876,35 @@ fn fillet_end_reach(c: &CylEnd, s: f64) -> f64 {
         .filter_map(|k| c.lambda(s * k as f64 / 32.0))
         .fold(0.0_f64, f64::max);
     reach + 0.1 * s
+}
+
+/// 円柱の縁の弧の近似のフィレット（HANDOVER 4-987、既定オフ `ZENITH_ARC_RIM_FILLET_APPROX=1`）。
+/// 帯は円環（厳密）、端の平面との交わりは有理でないので当てはめ、離れを報告に載せる。
+fn arc_rim_fillet_enabled() -> bool {
+    std::env::var("ZENITH_ARC_RIM_FILLET_APPROX").is_ok_and(|v| v == "1")
+}
+
+/// 厳密な点 `point(t)`（t ∈ [0, 1]）を 3 次で補間し、許容（1e-6·max(s, 1)）に入るまで節点を倍に
+/// （33 → 513）。離れは各区間の内側 7 点で厳密な点と比べた最大。返すのは曲線、離れ、節点の数。
+fn fit_exact_curve(point: &dyn Fn(f64) -> Option<Point3>, s: f64) -> Result<(NurbsCurve3, f64, usize), String> {
+    let mut last = String::from("no fit");
+    for count in [33, 65, 129, 257, 513] {
+        let params = fillet_end_params(count);
+        let points: Vec<Point3> = params.iter().map(|&t| point(t)).collect::<Option<_>>().ok_or("an exact point is missing")?;
+        let knots = NurbsCurve3::interpolation_knots(&params, 3);
+        let curve = NurbsCurve3::interpolate_points_with(3, &points, &params, &knots)?;
+        let mut error: f64 = 0.0;
+        for k in 0..count - 1 {
+            for j in 1..8 {
+                let t = params[k] + (params[k + 1] - params[k]) * j as f64 / 8.0;
+                let exact = point(t).ok_or("an exact point is missing")?;
+                error = error.max((curve.evaluate(t) - exact).norm());
+            }
+        }
+        if error <= 1e-6 * s.max(1.0) {
+            return Ok((curve, error, count));
+        }
+        last = format!("off by {error:.3e}");
+    }
+    Err(last)
 }
