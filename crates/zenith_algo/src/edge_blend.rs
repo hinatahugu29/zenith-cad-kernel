@@ -2979,11 +2979,13 @@ fn try_blend_arc_rim(
             )?;
             let edge = Edge::new(curve3, vt[k].clone(), vb[k].clone(), 1e-6);
             let u_end = if k == 0 { knots.knots[0] } else { knots.knots[knots.knots.len() - 1] };
+            // u を子午線に取った円環（4-988）では、回る向きは v で、子午線は u
+            let at = |m: f64| if torus_meridian_u() { zenith_math::Point2::new(m, u_end) } else { zenith_math::Point2::new(u_end, m) };
             let curve2 = zenith_geom::NurbsCurve2 {
                 degree: 1,
                 control_points: vec![
-                    zenith_geom::ControlPoint2::new(zenith_math::Point2::new(u_end, 0.0), 1.0),
-                    zenith_geom::ControlPoint2::new(zenith_math::Point2::new(u_end, 1.0), 1.0),
+                    zenith_geom::ControlPoint2::new(at(0.0), 1.0),
+                    zenith_geom::ControlPoint2::new(at(1.0), 1.0),
                 ],
                 knots: KnotVector::clamped_uniform(2, 1),
             };
@@ -3147,16 +3149,21 @@ fn try_blend_arc_rim(
         // 円環の帯（4-987）: 断面は (R−s, z0) → 角 (R, z0) → (R, z0−s) の四分円
         let (mid_points, _) = circle_span(centre, radius, x, y, lo, hi);
         let w = std::f64::consts::FRAC_PI_4.cos();
-        // u が回る向き、v が子午線（円錐と同じ並び）。u を子午線にすると質量の解析の
-        // 回転面の道に乗るが、その道はこの面の面積を 114.7646（閉じた式 114.5961）と
-        // 返した（4-987 で計測、別の課題）
+        // 既定は u が回る向き、v が子午線（円錐と同じ並び）で、質量は三角形の求積に回る。
+        // `torus_meridian_u()`（4-988）が立つと u を子午線にして、質量の解析の回転面の道に
+        // 乗せる。その道は直線の p-curve を曲面のノットで切らないと面積を 0.2% 誤った。
         let rows: Vec<Vec<ControlPoint3>> = top_points
             .iter()
             .zip(mid_points.iter())
             .zip(bottom_points.iter())
             .map(|((a, m), b)| vec![*a, ControlPoint3::new(m.point, m.weight * w), *b])
             .collect();
-        NurbsSurface3::new(2, 2, rows, knots.clone(), KnotVector::clamped_uniform(3, 2))?
+        if torus_meridian_u() {
+            let t: Vec<Vec<ControlPoint3>> = (0..3).map(|j| rows.iter().map(|r| r[j]).collect()).collect();
+            NurbsSurface3::new(2, 2, t, KnotVector::clamped_uniform(3, 2), knots.clone())?
+        } else {
+            NurbsSurface3::new(2, 2, rows, knots.clone(), KnotVector::clamped_uniform(3, 2))?
+        }
     } else {
         let rows: Vec<Vec<ControlPoint3>> = top_points
             .iter()
@@ -3210,12 +3217,16 @@ fn try_blend_arc_rim(
                             u
                         }
                     };
-                    let (ua, ub) = (snap(segment.curve.evaluate(f0).x), snap(segment.curve.evaluate(f1).x));
+                    // u を子午線に取った円環（4-988）では、行は u 一定で、回る向きは v
+                    let swap = fillet && torus_meridian_u();
+                    let along = |p: zenith_math::Point2| if swap { p.y } else { p.x };
+                    let (ua, ub) = (snap(along(segment.curve.evaluate(f0))), snap(along(segment.curve.evaluate(f1))));
+                    let at = |a: f64| if swap { zenith_math::Point2::new(row, a) } else { zenith_math::Point2::new(a, row) };
                     segment.curve = zenith_geom::NurbsCurve2 {
                         degree: 1,
                         control_points: vec![
-                            zenith_geom::ControlPoint2::new(zenith_math::Point2::new(ua, row), 1.0),
-                            zenith_geom::ControlPoint2::new(zenith_math::Point2::new(ub, row), 1.0),
+                            zenith_geom::ControlPoint2::new(at(ua), 1.0),
+                            zenith_geom::ControlPoint2::new(at(ub), 1.0),
                         ],
                         knots: KnotVector::clamped_uniform(2, 1),
                     };
@@ -3227,7 +3238,7 @@ fn try_blend_arc_rim(
     // 当てはめの端の p-curve を、厳密な点の投影の補間に（4-986 と同じ）
     for (id, points) in &fitted_ends {
         for face in new_faces.iter_mut() {
-            replace_with_projected_pcurve(face, *id, points, true);
+            replace_with_projected_pcurve(face, *id, points, !torus_meridian_u());
         }
     }
     let result = Solid::try_new(Shell::closed(new_faces), solid.inner_shells.clone(), &tol)
@@ -3880,6 +3891,13 @@ fn fillet_end_reach(c: &CylEnd, s: f64) -> f64 {
 
 /// 円柱の縁の弧の近似のフィレット（HANDOVER 4-987、既定オフ `ZENITH_ARC_RIM_FILLET_APPROX=1`）。
 /// 帯は円環（厳密）、端の平面との交わりは有理でないので当てはめ、離れを報告に載せる。
+/// 縁の円弧のフィレットの円環を u＝子午線で作り、端の p-curve を滑らかな当てはめに
+/// する（4-988）。質量の側の `ZENITH_REV_LINE_BREAKS` と同じ口で、片方だけ立てると
+/// 体積が 2.8% 狂うので必ず一緒に動かす。
+fn torus_meridian_u() -> bool {
+    std::env::var("ZENITH_REV_LINE_BREAKS").is_ok_and(|v| v == "1")
+}
+
 fn arc_rim_fillet_enabled() -> bool {
     std::env::var("ZENITH_ARC_RIM_FILLET_APPROX").is_ok_and(|v| v == "1")
 }

@@ -1436,9 +1436,28 @@ fn loop_revolution_moments(
                 }
             }
         }
+        // **直線の p-curve も、曲面のノット線で切って積みます**（4-988、
+        // 既定オフ `ZENITH_REV_LINE_BREAKS=1`）。回した角 φ(v) は曲面のノットで
+        // 折れるので、1回のガウス則では効きません。u を子午線に取った円環の
+        // 帯の上の縁（v の全範囲を走る直線）で、∮ψ dφ が相対 1.6e-3 ずれました。
+        let linear = segment.curve.degree == 1
+            && segment.curve.control_points.iter().all(|c| (c.weight - 1.0).abs() <= 1e-12);
         for (span_start, span_end) in knot_spans(&segment.curve, t_min, t_max) {
             let width = span_end - span_start;
             if width.abs() <= f64::EPSILON {
+                continue;
+            }
+            if linear && rev_line_breaks_on() {
+                let a = segment.curve.evaluate(span_start);
+                let c = segment.curve.evaluate(span_end);
+                for (p, q) in line_pieces(a, c, &breaks) {
+                    let step = q - p;
+                    integrate(
+                        &|t| Point2::from(p.coords + step * t),
+                        &|_| Point2::from(step),
+                        &mut previous_psi,
+                    );
+                }
                 continue;
             }
             integrate(
@@ -1836,6 +1855,11 @@ impl<S: Surface3> Surface3 for Transposed<'_, S> {
         let (p, du, dv) = self.0.evaluate_with_derivatives(v, u);
         (p, dv, du)
     }
+}
+
+/// 直線の p-curve を曲面のノット線で切る口（4-988）。既定オフ、`=1` で立ちます。
+fn rev_line_breaks_on() -> bool {
+    std::env::var("ZENITH_REV_LINE_BREAKS").is_ok_and(|v| v == "1")
 }
 
 /// 1周ぶんの定数項の口（4-842）。**既定オン**、`=0` で止まります。
