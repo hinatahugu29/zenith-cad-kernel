@@ -3895,11 +3895,11 @@ fn fillet_end_reach(c: &CylEnd, s: f64) -> f64 {
 /// する（4-988）。質量の側の `ZENITH_REV_LINE_BREAKS` と同じ口で、片方だけ立てると
 /// 体積が 2.8% 狂うので必ず一緒に動かす。
 fn torus_meridian_u() -> bool {
-    std::env::var("ZENITH_REV_LINE_BREAKS").is_ok_and(|v| v == "1")
+    std::env::var("ZENITH_REV_LINE_BREAKS").map_or(true, |v| v != "0")
 }
 
 fn arc_rim_fillet_enabled() -> bool {
-    std::env::var("ZENITH_ARC_RIM_FILLET_APPROX").is_ok_and(|v| v == "1")
+    std::env::var("ZENITH_ARC_RIM_FILLET_APPROX").map_or(true, |v| v != "0")
 }
 
 /// 厳密な点 `point(t)`（t ∈ [0, 1]）を 3 次で補間し、許容（1e-6·max(s, 1)）に入るまで節点を倍に

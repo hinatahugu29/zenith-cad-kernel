@@ -1437,7 +1437,7 @@ fn loop_revolution_moments(
             }
         }
         // **直線の p-curve も、曲面のノット線で切って積みます**（4-988、
-        // 既定オフ `ZENITH_REV_LINE_BREAKS=1`）。回した角 φ(v) は曲面のノットで
+        // 既定オン、`ZENITH_REV_LINE_BREAKS=0` で止まる）。回した角 φ(v) は曲面のノットで
         // 折れるので、1回のガウス則では効きません。u を子午線に取った円環の
         // 帯の上の縁（v の全範囲を走る直線）で、∮ψ dφ が相対 1.6e-3 ずれました。
         let linear = segment.curve.degree == 1
@@ -1857,9 +1857,9 @@ impl<S: Surface3> Surface3 for Transposed<'_, S> {
     }
 }
 
-/// 直線の p-curve を曲面のノット線で切る口（4-988）。既定オフ、`=1` で立ちます。
+/// 直線の p-curve を曲面のノット線で切る口（4-988）。既定オン、`=0` で止まります。
 fn rev_line_breaks_on() -> bool {
-    std::env::var("ZENITH_REV_LINE_BREAKS").is_ok_and(|v| v == "1")
+    std::env::var("ZENITH_REV_LINE_BREAKS").map_or(true, |v| v != "0")
 }
 
 /// 1周ぶんの定数項の口（4-842）。**既定オン**、`=0` で止まります。
