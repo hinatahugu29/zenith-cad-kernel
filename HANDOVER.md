@@ -69164,3 +69164,13 @@ workspace のテスト（計測済み）: 口オン 847/0、口オフ 847/0。
 workspace のテスト（計測済み）: 口オン 848/0、口オフ 848/0。
 
 口オフの全体検証 `revlines`（計測済み）: 848 passed / 0 failed、H8 1.551149 / 7.805801 / 2.295747、contact 175/8、fillet 831/18/0、上限 841/10/0、門は緑（contact quick を飛ばした）。基準と同じ。次は 4-987 と 4-988 の両方の口を立てた全体検証。
+
+両方の口オンの全体検証 `revlines_on`（計測済み、`ZENITH_ARC_RIM_FILLET_APPROX=1 ZENITH_REV_LINE_BREAKS=1`）: H8 1.551149 / 7.805801 / 2.295747、contact 175/8、fillet 839/10/0、**上限 849/2/0（誤答 0）**、門は緑（contact quick を飛ばした）。4-987 だけの口オンで出た上限の誤答 2 が消えた。テストの数はこの回のログが別の回と重なって読めなかったので、既定の回で数える。
+
+### 4-989. **4-987 と 4-988 を既定オンに**（2026年12月6日）
+
+`arc_rim_fillet_enabled()`・`torus_meridian_u()`・`rev_line_breaks_on()` を `map_or(true, |v| v != "0")` に。番人の書き換えは要らなかった。
+
+既定オン後の全体検証 `arcrev_default`（計測済み）: 848 passed / 0 failed、H8 1.551149 / 7.805801 / 2.295747、contact 175/8、fillet 839/10/0、上限 849/2/0。門は 1 回目に `step_import_audit` が赤だったが、理由は「`target/showcase` が無い」だけ（`target/both_on` ごと `target` が掃除されていた）。`export_showcase` で作り直して門を回し直し、緑（contact quick を飛ばした）。これが新しい基準。
+
+注意: `target/both_on/verify.sh` は掃除で消えたので、同じ中身で作り直した。
