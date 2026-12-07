@@ -245,8 +245,18 @@ impl EdgeBlender {
     pub fn chamfer_edges(solid: &Solid, edges: &[(u64, f64)]) -> Result<Solid, String> {
         let mut current = solid.clone();
         for (index, (edge_id, distance)) in edges.iter().enumerate() {
-            current = Self::chamfer_edge(&current, *edge_id, *distance)
-                .map_err(|err| format!("chamfer {index} (edge {edge_id}): {err}"))?;
+            match Self::chamfer_edge(&current, *edge_id, *distance) {
+                Ok(next) => current = next,
+                Err(err) => {
+                    let err = format!("chamfer {index} (edge {edge_id}): {err}");
+                    // 角で出会う面取り（4-992）: 1 本ずつで断られたら、全部を平面の切り落としで
+                    if crate::vertex_blend::vertex_chamfer_enabled() {
+                        return crate::vertex_blend::chamfer_edges_by_cuts(solid, edges)
+                            .map_err(|cut| format!("{err}; by cuts: {cut}"));
+                    }
+                    return Err(err);
+                }
+            }
         }
         Ok(current)
     }

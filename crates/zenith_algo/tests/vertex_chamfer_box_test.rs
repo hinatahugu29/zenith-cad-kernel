@@ -199,3 +199,21 @@ fn slanted_prism_corner_and_all_edges() {
         assert!((every - expected_all).abs() <= 1e-9 * expected_all);
     }
 }
+
+#[test]
+fn edge_blender_chamfer_edges_falls_back_to_cuts_at_a_corner() {
+    use zenith_algo::EdgeBlender;
+    let solid = PrimitiveBuilder::make_box(20.0, 30.0, 40.0).unwrap();
+    let ids = corner_edges(&solid, Point3::new(0.0, 0.0, 0.0));
+    let list: Vec<(u64, f64)> = ids.iter().map(|id| (*id, 2.0)).collect();
+    let result = EdgeBlender::chamfer_edges(&solid, &list);
+    if std::env::var("ZENITH_VERTEX_CHAMFER").ok().as_deref() != Some("1") {
+        // 口オフでは、これまでどおり 2 本目で断られる（4-990）
+        assert!(result.is_err());
+        return;
+    }
+    let after = result.unwrap();
+    let expected = 4.0 * 90.0 / 2.0 - 0.75 * 8.0;
+    let rel = ((volume(&solid) - volume(&after)) - expected).abs() / expected;
+    assert!(rel <= 1e-9, "rel {rel:e}");
+}
