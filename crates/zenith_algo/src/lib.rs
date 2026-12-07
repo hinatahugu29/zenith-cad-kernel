@@ -14,6 +14,7 @@ pub mod direct_edit;
 pub mod distance;
 pub mod draft;
 pub mod edge_blend;
+pub mod vertex_blend;
 pub mod extrude;
 pub mod face_split;
 pub mod fastener;
