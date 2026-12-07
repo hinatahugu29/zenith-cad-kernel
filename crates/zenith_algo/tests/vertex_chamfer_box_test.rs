@@ -158,3 +158,44 @@ fn all_twelve_box_edges_chamfer_at_once() {
     let list: Vec<(u64, f64)> = ids.iter().map(|id| (*id, 10.0)).collect();
     assert!(chamfer_edges_by_cuts(&solid, &list).is_err());
 }
+
+/// 斜めの三角柱（底面 (0,0),(30,0),(10,25)、押し出し (0,0,40)）。底面の角は直角でない。
+/// 期待値は、半空間の共通部分の体積を別に（Python、平面 3 枚の交点と凸包の面ごとの錐）
+/// 求めたもの（HANDOVER 4-992）。
+fn slanted_prism() -> Solid {
+    use zenith_algo::ExtrudeBuilder;
+    use zenith_math::{Tolerance, Vec3};
+    use zenith_topo::{Edge, OrientedEdge, Vertex, Wire};
+    let v: Vec<Vertex> = [(0.0, 0.0), (30.0, 0.0), (10.0, 25.0)].iter().map(|(x, y)| Vertex::from_point(Point3::new(*x, *y, 0.0))).collect();
+    let wire = Wire::new((0..3).map(|i| OrientedEdge::forward(Edge::line_between(v[i].clone(), v[(i + 1) % 3].clone()).unwrap())).collect());
+    ExtrudeBuilder::extrude_wire(&wire, Vec3::new(0.0, 0.0, 40.0), &Tolerance::default()).unwrap()
+}
+
+#[test]
+fn slanted_prism_corner_and_all_edges() {
+    if std::env::var("ZENITH_VERTEX_CHAMFER").ok().as_deref() != Some("1") {
+        return;
+    }
+    use zenith_algo::vertex_blend::chamfer_edges_by_cuts;
+    let solid = slanted_prism();
+    let before = volume(&solid);
+    let ids = corner_edges(&solid, Point3::new(0.0, 0.0, 0.0));
+    let corner = before - volume(&chamfer_vertex(&solid, &ids, 2.0).unwrap());
+    let mut all: Vec<u64> = Vec::new();
+    for face in &solid.outer_shell.faces {
+        for o in &face.outer_wire.edges {
+            if !all.contains(&o.edge.id) {
+                all.push(o.edge.id);
+            }
+        }
+    }
+    let list: Vec<(u64, f64)> = all.iter().map(|id| (*id, 1.5)).collect();
+    let every = before - volume(&chamfer_edges_by_cuts(&solid, &list).unwrap());
+    eprintln!("slanted: before {before:.12} corner {corner:.12} all {every:.12}");
+    let expected_corner: f64 = 179.229612436277;
+    let expected_all: f64 = 296.872240233664;
+    if expected_corner.is_finite() {
+        assert!((corner - expected_corner).abs() <= 1e-9 * expected_corner);
+        assert!((every - expected_all).abs() <= 1e-9 * expected_all);
+    }
+}
