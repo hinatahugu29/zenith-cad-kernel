@@ -69204,3 +69204,7 @@ workspace のテスト（計測済み）: 口オン 848/0、口オフ 848/0。
 workspace のテスト（計測済み）: 口オン 849/0、口オフ 849/0（どちらも 180 本）。
 
 口オフの全体検証 `cylgrow`（計測済み）: 849 passed / 0 failed（180 本）、H8 1.551149 / 7.805801 / 2.295747、contact 175/8、fillet 839/10/0、上限 849/2/0、門は緑（contact quick を飛ばした）。基準と同じ。次は口オンの全体検証 `cylgrow_on`。
+
+口オンの全体検証 `cylgrow_on`（計測済み）: 849 passed / 0 failed（180 本）、H8・contact は口オフと同じ、fillet 839/10/0、**上限 849/0/0**（断り 2 が消えた）、門は緑。
+
+**既定オンにした**（`ZENITH_CYL_SIDE_MAX_GROW=0` で切る）。既定の全体検証 `cylgrow_default`（計測済み）: 849 passed / 0 failed、H8 1.551149 / 7.805801 / 2.295747、contact 175/8、fillet 839/10/0、上限 849/0/0。門はセッションが途中で切れたため別に回し直し（`cylgrow_default_gates3.log`）、緑（contact quick を飛ばしたが、contact は上の全体検証で 175/8 と計測済み）。

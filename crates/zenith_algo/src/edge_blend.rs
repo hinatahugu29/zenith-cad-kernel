@@ -1155,7 +1155,7 @@ impl BlendSite {
                 .is_ok_and(|s| s.s_a < max_setback && s.p_b.norm() < cs.chord_limit * 0.999)
         };
         let (mut lo, mut hi) = (0.0, if cs.concave || cs.concave_edge { 10.0 * cs.radius } else { cs.radius });
-        // 上の端がまだ収まるなら倍にして広げる（4-991、既定オフ `ZENITH_CYL_SIDE_MAX_GROW=1`）。
+        // 上の端がまだ収まるなら倍にして広げる（4-991、既定オン、`ZENITH_CYL_SIDE_MAX_GROW=0` で切る）。
         // 10r で切ると、凹の円柱の溝と上面の稜（真の上限 72 = 面の端まで）が 59.94 と控えめに出た。
         if cyl_side_max_grow_enabled() {
             let mut doublings = 0;
@@ -3908,9 +3908,9 @@ fn torus_meridian_u() -> bool {
     std::env::var("ZENITH_REV_LINE_BREAKS").map_or(true, |v| v != "0")
 }
 
-/// 円柱の側のフィレットの上限の二分法の上の端を広げる（4-991）。既定オフ。
+/// 円柱の側のフィレットの上限の二分法の上の端を広げる（4-991）。既定オン、`=0` で切る。
 fn cyl_side_max_grow_enabled() -> bool {
-    std::env::var("ZENITH_CYL_SIDE_MAX_GROW").is_ok_and(|v| v == "1")
+    std::env::var("ZENITH_CYL_SIDE_MAX_GROW").map_or(true, |v| v != "0")
 }
 
 fn arc_rim_fillet_enabled() -> bool {
