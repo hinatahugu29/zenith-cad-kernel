@@ -455,7 +455,9 @@ impl EdgeBlender {
         // 両側の面の穴（内側ワイヤ）が、削る帯の幅に入るなら断る。ちょうど接する
         // （肉厚 = 帯の幅）も、面の縁と穴が1点で触れる形になるので断る（4-954）。
         let clearance = site.hole_clearance(solid);
-        if if flush { setback > clearance * (1.0 + 1e-9) } else { setback >= clearance * (1.0 - 1e-9) } {
+        // 口オン（4-993）: 端の面の外側ワイヤとはちょうど接してよいが、ほかとは接しても断る
+        let hole_contact = flush && setback >= site.wire_clearance(solid, true) * (1.0 - 1e-9);
+        if hole_contact || if flush { setback > clearance * (1.0 + 1e-9) } else { setback >= clearance * (1.0 - 1e-9) } {
             return Err(format!(
                 "Blend needs {setback:.6} of setback along each face but a hole in a face beside edge {edge_id} is only {clearance:.6} away"
             ));
@@ -1188,6 +1190,11 @@ impl BlendSite {
     ///
     /// どれも1次式の最小を、直線と円弧の上で厳密に取る。ほかの曲線は 0（断る）。
     fn hole_clearance(&self, solid: &Solid) -> f64 {
+        self.wire_clearance(solid, false)
+    }
+
+    /// `holes_only` なら、端の面の外側ワイヤを見ない（4-993: ちょうど接してよいのは端の面の外側ワイヤだけ）。
+    fn wire_clearance(&self, solid: &Solid, holes_only: bool) -> f64 {
         if !hole_clearance_enabled() {
             return f64::INFINITY;
         }
@@ -1262,7 +1269,7 @@ impl BlendSite {
                 let dv = (kb * aa - ka * ab) / det;
                 let face = &faces[cap];
                 let near = |point: Point3| (point - vertex).norm() <= eps;
-                for wire in std::iter::once(&face.outer_wire).chain(face.inner_wires.iter()) {
+                for wire in std::iter::once(&face.outer_wire).filter(|_| !holes_only).chain(face.inner_wires.iter()) {
                     for oriented in &wire.edges {
                         let edge = &oriented.edge;
                         // 頂点に繋がる稜は三角形の辺そのもの（端の詰めが扱う）。
