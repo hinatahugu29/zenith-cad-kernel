@@ -444,7 +444,8 @@ impl EdgeBlender {
                 "Blend setback came out as {setback}, which is not a usable distance"
             ));
         }
-        if setback >= site.max_setback {
+        let flush = chamfer_flush_enabled() && matches!(kind, BlendKind::Chamfer { .. }) && site.cyl_side.is_none();
+        if if flush { setback > site.max_setback * (1.0 + 1e-9) } else { setback >= site.max_setback } {
             return Err(format!(
                 "Blend needs {setback:.6} of setback along each face but the shortest neighbouring edge only allows {:.6}",
                 site.max_setback
@@ -454,7 +455,7 @@ impl EdgeBlender {
         // 両側の面の穴（内側ワイヤ）が、削る帯の幅に入るなら断る。ちょうど接する
         // （肉厚 = 帯の幅）も、面の縁と穴が1点で触れる形になるので断る（4-954）。
         let clearance = site.hole_clearance(solid);
-        if setback >= clearance * (1.0 - 1e-9) {
+        if if flush { setback > clearance * (1.0 + 1e-9) } else { setback >= clearance * (1.0 - 1e-9) } {
             return Err(format!(
                 "Blend needs {setback:.6} of setback along each face but a hole in a face beside edge {edge_id} is only {clearance:.6} away"
             ));
@@ -1427,6 +1428,8 @@ impl BlendSite {
         }
 
         let mut trimmed: BTreeMap<u64, Edge> = BTreeMap::new();
+        let flush_collapse = chamfer_flush_enabled() && matches!(kind, BlendKind::Chamfer { .. }) && self.cyl_side.is_none() && self.cyl_end.is_none();
+        let mut collapsed: BTreeMap<u64, (u64, Vertex)> = BTreeMap::new();
         for (id, (new_start, new_end)) in &trims {
             let original = find_edge(faces, *id)
                 .ok_or_else(|| format!("Neighbouring edge {id} vanished while trimming"))?;
@@ -1436,6 +1439,16 @@ impl BlendSite {
             let end = new_end
                 .clone()
                 .unwrap_or_else(|| original.end_vertex.clone());
+            if (end.point - start.point).norm() <= 1e-12 && flush_collapse {
+                // 稜が潰れる（4-993）: 稜を落とし、動いた側の新しい頂点を残る側の頂点に置き換える
+                let (moved, kept) = match (new_start, new_end) {
+                    (Some(v), None) => (v.id, original.end_vertex.clone()),
+                    (None, Some(v)) => (v.id, original.start_vertex.clone()),
+                    _ => return Err(format!("Trimming neighbouring edge {id} would collapse it from both ends")),
+                };
+                collapsed.insert(*id, (moved, kept));
+                continue;
+            }
             if (end.point - start.point).norm() <= 1e-12 {
                 return Err(format!(
                     "Trimming neighbouring edge {id} would collapse it; the blend is too large here"
@@ -1492,7 +1505,8 @@ impl BlendSite {
             let buried_circle =
                 self.cyl_end.filter(|c| c.buried).map(|c| if c.circle_on_a { self.face_a } else { self.face_b });
             let rebuild = |wire: &Wire| -> Result<Wire, String> {
-                let edges: Vec<OrientedEdge> = wire.edges.iter().map(&substitute).collect();
+                let edges: Vec<OrientedEdge> =
+                    wire.edges.iter().filter(|o| !collapsed.contains_key(&o.edge.id)).map(&substitute).collect();
                 if let Some((_, arc, seam)) = &buried {
                     if Some(index) == buried_circle {
                         return close_gap(edges, &[arc], &tol);
@@ -1580,6 +1594,22 @@ impl BlendSite {
             let points = fillet_end_points(c, setback, fillet_end_fit(c, setback)?.2)?;
             for face in new_faces.iter_mut() {
                 replace_with_projected_pcurve(face, corner_id, &points, false);
+            }
+        }
+
+        if !collapsed.is_empty() {
+            let swap = |v: &mut Vertex| {
+                if let Some((_, kept)) = collapsed.values().find(|(moved, _)| *moved == v.id) {
+                    *v = kept.clone();
+                }
+            };
+            for face in new_faces.iter_mut() {
+                for wire in std::iter::once(&mut face.outer_wire).chain(face.inner_wires.iter_mut()) {
+                    for o in wire.edges.iter_mut() {
+                        swap(&mut o.edge.start_vertex);
+                        swap(&mut o.edge.end_vertex);
+                    }
+                }
             }
         }
 
@@ -3906,6 +3936,11 @@ fn fillet_end_reach(c: &CylEnd, s: f64) -> f64 {
 /// 体積が 2.8% 狂うので必ず一緒に動かす。
 fn torus_meridian_u() -> bool {
     std::env::var("ZENITH_REV_LINE_BREAKS").map_or(true, |v| v != "0")
+}
+
+/// 面取りの setback が隣の稜の長さとちょうど等しい（稜が潰れる）のを許す（4-993、既定オフ、`ZENITH_CHAMFER_FLUSH=1`）。
+fn chamfer_flush_enabled() -> bool {
+    std::env::var("ZENITH_CHAMFER_FLUSH").is_ok_and(|v| v == "1")
 }
 
 /// 円柱の側のフィレットの上限の二分法の上の端を広げる（4-991）。既定オン、`=0` で切る。
