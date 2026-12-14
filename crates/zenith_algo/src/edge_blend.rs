@@ -3945,9 +3945,9 @@ fn torus_meridian_u() -> bool {
     std::env::var("ZENITH_REV_LINE_BREAKS").map_or(true, |v| v != "0")
 }
 
-/// 面取りの setback が隣の稜の長さとちょうど等しい（稜が潰れる）のを許す（4-993、既定オフ、`ZENITH_CHAMFER_FLUSH=1`）。
+/// 面取りの setback が隣の稜の長さとちょうど等しい（稜が潰れる）のを許す（4-993、既定オン、`ZENITH_CHAMFER_FLUSH=0` で切る）。
 fn chamfer_flush_enabled() -> bool {
-    std::env::var("ZENITH_CHAMFER_FLUSH").is_ok_and(|v| v == "1")
+    std::env::var("ZENITH_CHAMFER_FLUSH").map_or(true, |v| v != "0")
 }
 
 /// 円柱の側のフィレットの上限の二分法の上の端を広げる（4-991）。既定オン、`=0` で切る。

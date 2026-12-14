@@ -69260,3 +69260,5 @@ workspace のテスト（計測済み）: 口オン 849/0、口オフ 849/0（�
 - 口オフの動きは変わらない。
 - 口オンで `blend_hole_clearance_test` は 4 passed、`blend_chamfer_flush_test` は 1 passed。
 - 口オンの全体検証 `chflush_on2` をやり直す。
+
+口オンの全体検証 `chflush_on2`（計測済み）: 851 passed / 0 failed、H8 1.551149 / 7.805801 / 2.295747、contact 175/8、fillet 839/10/0、上限 849/0/0、門は緑（contact quick を飛ばした）。**既定オンにする**（`ZENITH_CHAMFER_FLUSH=0` で切る）。既定の全体検証は `chflush_default`。
