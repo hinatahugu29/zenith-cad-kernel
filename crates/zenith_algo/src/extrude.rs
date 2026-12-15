@@ -284,6 +284,29 @@ impl ExtrudeBuilder {
             }
         }
 
+        // 4-996（既定オフ `ZENITH_PROFILE_CAP_NORMAL=1`）: 蓋の平面を輪郭の
+        // 平面から取る。輪郭の法線が押し出し方向と逆なら、輪郭を裏返す。
+        let profile_normal = if profile_cap_normal_enabled() {
+            let n = wire_normal(outer_wire).ok_or("Extrude profile has no plane normal")?;
+            let along = n.dot(&dir);
+            if along.abs() <= 1e-9 * dir.norm() {
+                return Err("Extrude direction lies in the profile plane".to_string());
+            }
+            Some(if along < 0.0 { -n } else { n })
+        } else {
+            None
+        };
+        let flipped_outer;
+        let flipped_inner: Vec<Wire>;
+        let (outer_wire, inner_wires) = match profile_normal {
+            Some(n) if wire_normal(outer_wire).is_some_and(|w| w.dot(&n) < 0.0) => {
+                flipped_outer = walked_backwards(outer_wire);
+                flipped_inner = inner_wires.iter().map(walked_backwards).collect();
+                (&flipped_outer, flipped_inner.as_slice())
+            }
+            _ => (outer_wire, inner_wires),
+        };
+
         let mut faces = Vec::new();
 
         // 1. 外壁側面Face群（Outer Wall Faces）の生成 (is_hole: false)
@@ -299,12 +322,15 @@ impl ExtrudeBuilder {
         }
 
         // 3. 底面キャップFace（-dir 法線）
-        let bot_normal = -dir
-            .try_normalize_safe(1e-12)
-            .unwrap_or_else(|| Vec3::new(0.0, 0.0, -1.0));
-        let top_normal = dir
-            .try_normalize_safe(1e-12)
-            .unwrap_or_else(|| Vec3::new(0.0, 0.0, 1.0));
+        let (bot_normal, top_normal) = match profile_normal {
+            Some(n) => (-n, n),
+            None => (
+                -dir.try_normalize_safe(1e-12)
+                    .unwrap_or_else(|| Vec3::new(0.0, 0.0, -1.0)),
+                dir.try_normalize_safe(1e-12)
+                    .unwrap_or_else(|| Vec3::new(0.0, 0.0, 1.0)),
+            ),
+        };
 
         let bot_outer_wire = Self::reversed_wire(outer_wire);
         let bot_inner_wires = inner_wires.to_vec();
@@ -495,4 +521,54 @@ fn newell_normal(corners: &[Point3]) -> Option<Vec3> {
         return None;
     }
     Some(normal / length)
+}
+
+fn profile_cap_normal_enabled() -> bool {
+    std::env::var("ZENITH_PROFILE_CAP_NORMAL").is_ok_and(|v| v == "1")
+}
+
+/// 輪郭の法線。稜を回る向きに各 8 点ずつ取り、Newell の方法で求める
+/// （円弧だけの輪郭でも、頂点の数に依らずに向きが出る）。
+fn wire_normal(wire: &Wire) -> Option<Vec3> {
+    let mut points = Vec::new();
+    for oriented in &wire.edges {
+        let (t0, t1) = oriented.edge.curve.param_range();
+        let forward = oriented.orientation == zenith_topo::Orientation::Forward;
+        for k in 0..8 {
+            let f = f64::from(k) / 8.0;
+            let t = if forward { t0 + (t1 - t0) * f } else { t1 - (t1 - t0) * f };
+            points.push(oriented.edge.curve.evaluate(t));
+        }
+    }
+    newell_normal(&points)
+}
+
+/// 輪郭を逆に回った輪郭。`extrude_loop` は稜がすべて順向きだと前提して
+/// いるので、向きの印を裏返すのでなく、曲線そのものを逆向きに作り直す。
+fn walked_backwards(wire: &Wire) -> Wire {
+    let edges = wire
+        .edges
+        .iter()
+        .rev()
+        .map(|oriented| {
+            let edge = &oriented.edge;
+            let rebuilt = if oriented.orientation == zenith_topo::Orientation::Forward {
+                Edge::new(
+                    edge.curve.reversed(),
+                    edge.end_vertex.clone(),
+                    edge.start_vertex.clone(),
+                    edge.tolerance,
+                )
+            } else {
+                Edge::new(
+                    edge.curve.clone(),
+                    edge.start_vertex.clone(),
+                    edge.end_vertex.clone(),
+                    edge.tolerance,
+                )
+            };
+            OrientedEdge::forward(rebuilt)
+        })
+        .collect();
+    Wire::new(edges)
 }
