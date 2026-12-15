@@ -161,7 +161,7 @@ fn all_twelve_box_edges_chamfer_at_once() {
 
 /// 斜めの三角柱（底面 (0,0),(30,0),(10,25)、押し出し (0,0,40)）。底面の角は直角でない。
 /// 期待値は、半空間の共通部分の体積を別に（Python、平面 3 枚の交点と凸包の面ごとの錐）
-/// 求めたもの（HANDOVER 4-992）。
+/// 求めたもの（HANDOVER 4-994）。
 fn slanted_prism() -> Solid {
     use zenith_algo::ExtrudeBuilder;
     use zenith_math::{Tolerance, Vec3};

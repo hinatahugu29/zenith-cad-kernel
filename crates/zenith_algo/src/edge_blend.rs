@@ -249,7 +249,7 @@ impl EdgeBlender {
                 Ok(next) => current = next,
                 Err(err) => {
                     let err = format!("chamfer {index} (edge {edge_id}): {err}");
-                    // 角で出会う面取り（4-992）: 1 本ずつで断られたら、全部を平面の切り落としで
+                    // 角で出会う面取り（4-994）: 1 本ずつで断られたら、全部を平面の切り落としで
                     if crate::vertex_blend::vertex_chamfer_enabled() {
                         return crate::vertex_blend::chamfer_edges_by_cuts(solid, edges)
                             .map_err(|cut| format!("{err}; by cuts: {cut}"));

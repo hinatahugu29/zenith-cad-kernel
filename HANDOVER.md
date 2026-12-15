@@ -69286,3 +69286,8 @@ workspace のテスト（計測済み、作業ツリー `claude/vertex-blend` �
 - `EdgeBlender::chamfer_edges` は、口オンのとき 1 本ずつの面取りが断られたら、渡された全部を `chamfer_edges_by_cuts` で作り直す（断りの文は両方を並べる）。テスト `edge_blender_chamfer_edges_falls_back_to_cuts_at_a_corner`: 口オフは 2 本目で断られる（これまでどおり）、口オンは角の 3 本 d=2 が包除原理の式と合う。
 
 まだ: フィレットの角（等しい半径の直角の角は球の八分の一）。
+
+**本線への取り込み（2026年12月15日）**: 別のセッションのブランチ `claude/vertex-blend` の 3 コミットを cherry-pick した。番号は本線の 4-992 と重なっていたので 4-994 に付け直した。
+- 取り込む前の本線（4-993 既定オン）で、直方体の 12 本を `blend_edge` で 1 本ずつ面取り 2 にすると、通ったのは 8 本。残りの 4 本は、角の 3 本目が「始まりに垂直な平面の面が無い」で断られた。この形は 4-993 では埋まらないので、取り込んだ。
+- 単独のテスト（`vertex_chamfer_box_test`、`blend_chamfer_flush_test`、`blend_hole_clearance_test`）は、口オン・口オフとも通る。
+- 口オフの全体検証は `vblend`。
