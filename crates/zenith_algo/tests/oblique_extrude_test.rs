@@ -85,3 +85,35 @@ fn extrusion_within_the_profile_plane_is_refused() {
     let error = ExtrudeBuilder::extrude_wire(&wire, Vec3::new(5.0, 3.0, 0.0), &tol).unwrap_err();
     assert!(error.contains("profile plane"), "{error}");
 }
+
+/// 円の輪郭（4 分割の有理 2 次）。斜め・逆向きでも体積は πr²·h。
+#[test]
+fn circular_profile_oblique_and_backward() {
+    let tol = Tolerance::default();
+    let params = TessellationParams::default();
+    let r = 7.0;
+    let mut worst = 0.0_f64;
+    for (name, normal, dir) in [
+        ("+z", Vec3::z(), Vec3::new(0.0, 0.0, 30.0)),
+        ("斜め", Vec3::z(), Vec3::new(6.0, -4.0, 30.0)),
+        ("-z", Vec3::z(), Vec3::new(0.0, 0.0, -30.0)),
+        ("輪郭が -z 向き、+z へ斜め", -Vec3::z(), Vec3::new(3.0, 2.0, 30.0)),
+    ] {
+        let wire = zenith_algo::ProfileBuilder::make_circle(r, Point3::origin(), normal, Vec3::x()).unwrap();
+        let expected = std::f64::consts::PI * r * r * dir.z.abs();
+        match ExtrudeBuilder::extrude_wire(&wire, dir, &tol) {
+            Ok(solid) => {
+                let volume = MassCalculator::compute_volume_from_brep(&solid, &params);
+                let relative = ((volume - expected) / expected).abs();
+                println!("円 {name}: 体積 {volume:.9} 式 {expected:.9} 相対 {relative:.2e}");
+                worst = worst.max(relative);
+            }
+            Err(error) => {
+                println!("円 {name}: 断られた {}", &error[..error.len().min(120)]);
+                assert!(!port_on(), "円 {name}: 口を入れても断られた");
+            }
+        }
+    }
+    println!("円の最悪の相対差 {worst:.2e}");
+    assert!(worst < 1e-6, "円の体積が式と合わない: {worst:.2e}");
+}
