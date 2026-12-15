@@ -9,14 +9,14 @@ pub struct BrepTransform;
 
 impl BrepTransform {
     pub fn translate_solid(solid: &Solid, offset: Vec3) -> Solid {
-        Solid::new(
+        share_moved_ids(solid, Solid::new(
             Self::translate_shell(&solid.outer_shell, offset),
             solid
                 .inner_shells
                 .iter()
                 .map(|shell| Self::translate_shell(shell, offset))
                 .collect(),
-        )
+        ))
     }
 
     pub fn translate_shell(shell: &Shell, offset: Vec3) -> Shell {
@@ -60,14 +60,14 @@ impl BrepTransform {
     /// 縮小は基本の操作なので、そこだけ通します。
     pub fn transform_solid(solid: &Solid, transform: &Transform3) -> Result<Solid, String> {
         let scale = ensure_similar(transform)?;
-        Ok(Solid::new(
+        Ok(share_moved_ids(solid, Solid::new(
             Self::transform_shell_unchecked(&solid.outer_shell, transform, scale),
             solid
                 .inner_shells
                 .iter()
                 .map(|shell| Self::transform_shell_unchecked(shell, transform, scale))
                 .collect(),
-        ))
+        )))
     }
 
     /// **一様に拡大縮小する**（4-231）。回転も移動もしません。
@@ -456,3 +456,47 @@ fn transform_control_point(control_point: ControlPoint3, transform: &Transform3)
         control_point.weight,
     )
 }
+
+fn keep_edge_ids_enabled() -> bool {
+    std::env::var("ZENITH_KEEP_EDGE_IDS").is_ok_and(|v| v == "1")
+}
+
+/// 動かした立体で、元の立体が共有していた稜を 1 つの ID にまとめる（4-994、既定オフ
+/// `ZENITH_KEEP_EDGE_IDS=1`）。面ごとに写すと `Edge::new` が稜ごとに新しい ID を振り、
+/// 2 枚の面が共有する稜が別々の ID になっていた。元の ID をそのまま使うと、同じ立体の
+/// 写しどうしが同じ ID を持ち、ブーリアンが取り違える。だから 1 回の移動ごとに、
+/// 元の ID 1 つに新しい ID 1 つを当てる（並びは写す前と同じなので位置で対応が取れる）。
+fn share_moved_ids(original: &Solid, mut moved: Solid) -> Solid {
+    if !keep_edge_ids_enabled() {
+        return moved;
+    }
+    let mut chosen: std::collections::BTreeMap<u64, Edge> = std::collections::BTreeMap::new();
+    let shells = std::iter::once((&original.outer_shell, &mut moved.outer_shell))
+        .chain(original.inner_shells.iter().zip(moved.inner_shells.iter_mut()));
+    for (from, to) in shells {
+        for (face_from, face_to) in from.faces.iter().zip(to.faces.iter_mut()) {
+            let mut renamed: std::collections::BTreeMap<u64, u64> = std::collections::BTreeMap::new();
+            let wires_from = std::iter::once(&face_from.outer_wire).chain(face_from.inner_wires.iter());
+            let wires_to = std::iter::once(&mut face_to.outer_wire).chain(face_to.inner_wires.iter_mut());
+            for (wf, wt) in wires_from.zip(wires_to) {
+                for (of, ot) in wf.edges.iter().zip(wt.edges.iter_mut()) {
+                    let first = chosen.entry(of.edge.id).or_insert_with(|| ot.edge.clone()).clone();
+                    renamed.insert(ot.edge.id, first.id);
+                    ot.edge = first;
+                }
+            }
+            if let Some(pc) = face_to.pcurves.as_mut() {
+                for seg in std::iter::once(&mut pc.outer_loop)
+                    .chain(pc.inner_loops.iter_mut())
+                    .flat_map(|l| l.segments.iter_mut())
+                {
+                    if let Some(id) = renamed.get(&seg.edge_id) {
+                        seg.edge_id = *id;
+                    }
+                }
+            }
+        }
+    }
+    moved
+}
+
