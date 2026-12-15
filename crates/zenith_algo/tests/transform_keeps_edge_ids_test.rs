@@ -1,4 +1,4 @@
-//! 動かした立体でも、2 枚の面が共有する稜は 1 つの ID（元とは別の ID）（HANDOVER 4-994、
+//! 動かした立体でも、2 枚の面が共有する稜は 1 つの ID（元とは別の ID）（HANDOVER 4-995、
 //! `ZENITH_KEEP_EDGE_IDS=1`）。口オフでは、回した直方体の角に ID が 6 つ出ていた。
 
 use zenith_algo::{BrepTransform, EdgeBlender, MassCalculator, PrimitiveBuilder};
