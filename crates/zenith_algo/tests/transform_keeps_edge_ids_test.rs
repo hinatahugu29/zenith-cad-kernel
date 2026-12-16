@@ -51,3 +51,33 @@ fn moved_box_keeps_twelve_shared_edges_and_chamfers_alike() {
         assert!(rel <= 1e-9);
     }
 }
+
+/// 鏡像でも、共有稜は 1 つの ID（元とは別）になり、面取りが動かさない箱と同じ量を削る
+/// （4-995 の追記。鏡像は各ワイヤを逆順に写す）。
+#[test]
+fn mirrored_box_keeps_one_id_per_shared_edge() {
+    use zenith_algo::{EdgeBlender, MassCalculator, MirrorBuilder, PrimitiveBuilder};
+    use zenith_math::{Point3, Tolerance, Vec3};
+    let on = std::env::var("ZENITH_KEEP_EDGE_IDS").is_ok_and(|v| v == "1");
+    let tol = Tolerance::default();
+    let params = zenith_tess::TessellationParams::default();
+    let original = PrimitiveBuilder::make_box(20.0, 30.0, 40.0).unwrap();
+    let ids = |s: &zenith_topo::Solid| -> std::collections::BTreeSet<u64> {
+        s.outer_shell.faces.iter().flat_map(|f| f.outer_wire.edges.iter().map(|e| e.edge.id)).collect()
+    };
+    let mirrored = MirrorBuilder::mirror_solid(&original, Point3::new(-5.0, 0.0, 0.0), Vec3::new(1.0, 0.3, 0.2), &tol).unwrap();
+    println!("鏡: 稜の ID {}", ids(&mirrored).len());
+    if !on {
+        return;
+    }
+    assert_eq!(ids(&mirrored).len(), 12);
+    assert!(ids(&mirrored).is_disjoint(&ids(&original)));
+    let v0 = MassCalculator::compute_volume_from_brep(&mirrored, &params);
+    for id in ids(&mirrored) {
+        let cut = EdgeBlender::chamfer_edge(&mirrored, id, 2.0).unwrap();
+        let removed = v0 - MassCalculator::compute_volume_from_brep(&cut, &params);
+        // 稜の長さは 20・30・40 のどれか: 削れは 2·L
+        let ok = [40.0, 60.0, 80.0].iter().any(|f| ((removed - f) / f).abs() < 1e-9);
+        assert!(ok, "稜 {id}: 削れ {removed}");
+    }
+}

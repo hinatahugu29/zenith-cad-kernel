@@ -466,7 +466,13 @@ fn keep_edge_ids_enabled() -> bool {
 /// 2 枚の面が共有する稜が別々の ID になっていた。元の ID をそのまま使うと、同じ立体の
 /// 写しどうしが同じ ID を持ち、ブーリアンが取り違える。だから 1 回の移動ごとに、
 /// 元の ID 1 つに新しい ID 1 つを当てる（並びは写す前と同じなので位置で対応が取れる）。
-fn share_moved_ids(original: &Solid, mut moved: Solid) -> Solid {
+fn share_moved_ids(original: &Solid, moved: Solid) -> Solid {
+    share_copied_ids(original, moved, false)
+}
+
+/// `share_moved_ids` の共通部分。鏡像（`MirrorBuilder::mirror_solid`）は各ワイヤを
+/// 逆順に写すので、`reversed_wires` で対応を後ろから取る（4-995 の追記）。
+pub(crate) fn share_copied_ids(original: &Solid, mut moved: Solid, reversed_wires: bool) -> Solid {
     if !keep_edge_ids_enabled() {
         return moved;
     }
@@ -479,7 +485,12 @@ fn share_moved_ids(original: &Solid, mut moved: Solid) -> Solid {
             let wires_from = std::iter::once(&face_from.outer_wire).chain(face_from.inner_wires.iter());
             let wires_to = std::iter::once(&mut face_to.outer_wire).chain(face_to.inner_wires.iter_mut());
             for (wf, wt) in wires_from.zip(wires_to) {
-                for (of, ot) in wf.edges.iter().zip(wt.edges.iter_mut()) {
+                let from_edges: Vec<&zenith_topo::OrientedEdge> = if reversed_wires {
+                    wf.edges.iter().rev().collect()
+                } else {
+                    wf.edges.iter().collect()
+                };
+                for (of, ot) in from_edges.into_iter().zip(wt.edges.iter_mut()) {
                     let first = chosen.entry(of.edge.id).or_insert_with(|| ot.edge.clone()).clone();
                     renamed.insert(ot.edge.id, first.id);
                     ot.edge = first;
