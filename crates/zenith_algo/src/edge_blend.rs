@@ -312,9 +312,32 @@ impl EdgeBlender {
     /// 同じく面取りを順に施す
     pub fn chamfer_edges(solid: &Solid, edges: &[(u64, f64)]) -> Result<Solid, String> {
         let mut current = solid.clone();
+        // 前の面取りの鎖が一緒に削って消した稜と、その幅（4-997、既定オフ
+        // `ZENITH_CHAMFER_EDGES_SKIP_CONSUMED=1`。フィレットの 4-947 と同じ形）
+        let skip = chamfer_skip_consumed_enabled();
+        let mut consumed: Vec<(u64, f64)> = Vec::new();
         for (index, (edge_id, distance)) in edges.iter().enumerate() {
+            if skip && !edge_ids(&current).contains(edge_id) {
+                if let Some((_, used)) = consumed.iter().find(|(id, _)| id == edge_id) {
+                    if (used - distance).abs() <= 1e-12 * distance.abs().max(1.0) {
+                        continue;
+                    }
+                    return Err(format!(
+                        "chamfer {index} (edge {edge_id}): already chamfered with distance {used} by an earlier chain, asked for {distance}"
+                    ));
+                }
+            }
+            let before = if skip { edge_ids(&current) } else { Vec::new() };
             match Self::chamfer_edge(&current, *edge_id, *distance) {
-                Ok(next) => current = next,
+                Ok(next) => {
+                    current = next;
+                    if skip {
+                        let after = edge_ids(&current);
+                        consumed.extend(
+                            before.into_iter().filter(|id| !after.contains(id)).map(|id| (id, *distance)),
+                        );
+                    }
+                }
                 Err(err) => {
                     let err = format!("chamfer {index} (edge {edge_id}): {err}");
                     // 角で出会う面取り（4-994）: 1 本ずつで断られたら、全部を平面の切り落としで
@@ -2646,6 +2669,10 @@ fn on_line(a: Point3, b: Point3, p: Point3) -> bool {
 }
 
 /// `fillet_edges` で、前の鎖が同じ半径で丸めて消した稜を飛ばすか（4-947、既定オン）
+fn chamfer_skip_consumed_enabled() -> bool {
+    std::env::var("ZENITH_CHAMFER_EDGES_SKIP_CONSUMED").is_ok_and(|v| v == "1")
+}
+
 fn skip_consumed_enabled() -> bool {
     std::env::var("ZENITH_FILLET_EDGES_SKIP_CONSUMED")
         .map(|value| value != "0")
