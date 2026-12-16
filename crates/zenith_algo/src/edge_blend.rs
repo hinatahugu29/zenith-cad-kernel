@@ -217,7 +217,18 @@ impl EdgeBlender {
         let mut current = solid.clone();
         // 前の丸めの鎖が一緒に丸めて消した稜と、その半径（4-947）
         let mut consumed: Vec<(u64, f64)> = Vec::new();
-        for (index, (edge_id, radius)) in edges.iter().enumerate() {
+        // 作り直されただけの直線の稜の、新しい ID（4-1001、既定オフ
+        // `ZENITH_FILLET_EDGES_FOLLOW_REBUILT=1`）
+        let follow = follow_rebuilt_enabled();
+        let mut rebuilt: Vec<(u64, u64)> = Vec::new();
+        for (index, (requested, radius)) in edges.iter().enumerate() {
+            let mut target = *requested;
+            if follow {
+                while let Some(&(_, new_id)) = rebuilt.iter().find(|(old, _)| *old == target) {
+                    target = new_id;
+                }
+            }
+            let edge_id = &target;
             if skip && !edge_ids(&current).contains(edge_id) {
                 if let Some((_, used)) = consumed.iter().find(|(id, _)| id == edge_id) {
                     if (used - radius).abs() <= 1e-12 * radius.abs().max(1.0) {
@@ -229,13 +240,27 @@ impl EdgeBlender {
                 }
             }
             let before = if skip { edge_ids(&current) } else { Vec::new() };
+            let lines_before = if skip && follow { line_edges(&current) } else { Vec::new() };
             current = Self::fillet_edge(&current, *edge_id, *radius)
                 .map_err(|err| format!("fillet {index} (edge {edge_id}): {err}"))?;
             if skip {
                 let after = edge_ids(&current);
-                consumed.extend(
-                    before.into_iter().filter(|id| !after.contains(id)).map(|id| (id, *radius)),
-                );
+                let lines_after = if follow { line_edges(&current) } else { Vec::new() };
+                for id in before.iter().filter(|id| !after.contains(id)) {
+                    // 同じ直線の上に新しい稜が残っていれば、丸めたのではなく
+                    // 隣の丸めで切り詰められただけ（4-1001）。飛ばさずに追う。
+                    if *id != *edge_id {
+                        if let Some(&(_, a, b)) = lines_before.iter().find(|(old, _, _)| old == id) {
+                            if let Some(&(new_id, _, _)) = lines_after.iter().find(|(new_id, p, q)| {
+                                !before.contains(new_id) && on_line(a, b, *p) && on_line(a, b, *q)
+                            }) {
+                                rebuilt.push((*id, new_id));
+                                continue;
+                            }
+                        }
+                    }
+                    consumed.push((*id, *radius));
+                }
             }
         }
         Ok(current)
@@ -2416,6 +2441,41 @@ fn edge_ids(solid: &Solid) -> Vec<u64> {
         }
     }
     ids
+}
+
+/// `fillet_edges` で、隣の丸めに切り詰められて ID が変わった直線の稜を追うか
+/// （4-1001、既定オフ）。追わないと 4-947 がそれを「丸め済み」として飛ばす。
+fn follow_rebuilt_enabled() -> bool {
+    std::env::var("ZENITH_FILLET_EDGES_FOLLOW_REBUILT").is_ok_and(|v| v == "1")
+}
+
+/// 直線の稜（1 次、制御点 2 つ）の ID と両端
+fn line_edges(solid: &Solid) -> Vec<(u64, Point3, Point3)> {
+    let mut out: Vec<(u64, Point3, Point3)> = Vec::new();
+    for face in &solid.outer_shell.faces {
+        for wire in std::iter::once(&face.outer_wire).chain(face.inner_wires.iter()) {
+            for oriented in &wire.edges {
+                let edge = &oriented.edge;
+                if edge.curve.degree == 1
+                    && edge.curve.control_points.len() == 2
+                    && !out.iter().any(|(id, _, _)| *id == edge.id)
+                {
+                    out.push((edge.id, edge.start_vertex.point, edge.end_vertex.point));
+                }
+            }
+        }
+    }
+    out
+}
+
+/// 点 `p` が a, b を通る直線の上にあるか（距離を直接測る。長さに比例した許容）
+fn on_line(a: Point3, b: Point3, p: Point3) -> bool {
+    let d = b - a;
+    let length = d.norm();
+    if !(length > 0.0) {
+        return false;
+    }
+    (p - a).cross(&d).norm() / length <= 1e-9 * length.max(1.0)
 }
 
 /// `fillet_edges` で、前の鎖が同じ半径で丸めて消した稜を飛ばすか（4-947、既定オン）
