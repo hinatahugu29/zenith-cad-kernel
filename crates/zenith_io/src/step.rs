@@ -292,7 +292,7 @@ impl StepExporter {
     }
 
     fn write_point(ctx: &mut StepContext, p: Point3) -> u64 {
-        let p_str = format!("CARTESIAN_POINT('',({:.12},{:.12},{:.12}))", p.x, p.y, p.z);
+        let p_str = format!("CARTESIAN_POINT('',({},{},{}))", R(p.x), R(p.y), R(p.z));
         ctx.add_entity(&p_str)
     }
 
@@ -359,12 +359,12 @@ impl StepExporter {
                 let n = plane.normal.normalize();
                 let u = plane.u_axis.normalize();
                 let z_dir_id = ctx.add_entity(&format!(
-                    "DIRECTION('',({:.12},{:.12},{:.12}))",
-                    n.x, n.y, n.z
+                    "DIRECTION('',({},{},{}))",
+                    R(n.x), R(n.y), R(n.z)
                 ));
                 let x_dir_id = ctx.add_entity(&format!(
-                    "DIRECTION('',({:.12},{:.12},{:.12}))",
-                    u.x, u.y, u.z
+                    "DIRECTION('',({},{},{}))",
+                    R(u.x), R(u.y), R(u.z)
                 ));
                 let axis2_id = ctx.add_entity(&format!(
                     "AXIS2_PLACEMENT_3D('',#{},#{},#{})",
@@ -389,11 +389,11 @@ impl StepExporter {
                 is_rational = true;
             }
             let id = ctx.add_entity(&format!(
-                "CARTESIAN_POINT('',({:.12},{:.12}))",
-                cp.point.x, cp.point.y
+                "CARTESIAN_POINT('',({},{}))",
+                R(cp.point.x), R(cp.point.y)
             ));
             pt_ids.push(format!("#{id}"));
-            weights.push(format!("{:.12}", cp.weight));
+            weights.push(format!("{}", R(cp.weight)));
         }
 
         let (mults, knots) = Self::compress_knots(&curve.knots.knots);
@@ -520,8 +520,8 @@ impl StepExporter {
             let p_id = Self::write_point(ctx, p_start);
             let dir = (p_end - p_start).normalize();
             let dir_id = ctx.add_entity(&format!(
-                "DIRECTION('',({:.12},{:.12},{:.12}))",
-                dir.x, dir.y, dir.z
+                "DIRECTION('',({},{},{}))",
+                R(dir.x), R(dir.y), R(dir.z)
             ));
             let vec_id = ctx.add_entity(&format!("VECTOR('',#{},1.0)", dir_id));
             return ctx.add_entity(&format!("LINE('',#{},#{})", p_id, vec_id));
@@ -541,7 +541,7 @@ impl StepExporter {
                 is_rational = true;
             }
             pt_ids.push(format!("#{}", Self::write_point(ctx, cp.point)));
-            weights.push(format!("{:.12}", cp.weight));
+            weights.push(format!("{}", R(cp.weight)));
         }
 
         let pts_str = format!("({})", pt_ids.join(","));
@@ -560,7 +560,7 @@ impl StepExporter {
             "({})",
             knots
                 .iter()
-                .map(|k| format!("{:.12}", k))
+                .map(|k| format!("{}", R(*k)))
                 .collect::<Vec<_>>()
                 .join(",")
         );
@@ -718,7 +718,7 @@ impl StepExporter {
                 if (cp.weight - 1.0).abs() > 1e-6 {
                     is_rational = true;
                 }
-                w_row.push(format!("{:.12}", cp.weight));
+                w_row.push(format!("{}", R(cp.weight)));
                 pt_ids.push(format!("#{}", Self::write_point(ctx, cp.point)));
             }
             weights.push(format!("({})", w_row.join(",")));
@@ -758,7 +758,7 @@ impl StepExporter {
             "({})",
             u_knots
                 .iter()
-                .map(|k| format!("{:.12}", k))
+                .map(|k| format!("{}", R(*k)))
                 .collect::<Vec<_>>()
                 .join(",")
         );
@@ -766,7 +766,7 @@ impl StepExporter {
             "({})",
             v_knots
                 .iter()
-                .map(|k| format!("{:.12}", k))
+                .map(|k| format!("{}", R(*k)))
                 .collect::<Vec<_>>()
                 .join(",")
         );
@@ -827,3 +827,28 @@ impl StepExporter {
 /// 制御点の一致で「閉じている」と判定する距離。STEP の既定不確かさ 1.E-05 より
 /// 一桁厳しくとってある。
 const CLOSED_SURFACE_TOLERANCE: f64 = 1e-6;
+
+/// STEP に書く実数（4-1002、既定オフ `ZENITH_STEP_EXACT_REALS=1`）。口オフは小数点以下
+/// 12 桁に丸める。口オンは読み戻すと同じ f64 になる最短の桁で書く（小数点を必ず含む）。
+struct R(f64);
+
+fn step_exact_reals_enabled() -> bool {
+    std::env::var("ZENITH_STEP_EXACT_REALS").is_ok_and(|v| v == "1")
+}
+
+impl std::fmt::Display for R {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if !step_exact_reals_enabled() {
+            return write!(f, "{:.12}", self.0);
+        }
+        let text = format!("{:?}", self.0);
+        match text.find('e') {
+            Some(at) => {
+                let (mantissa, exponent) = text.split_at(at);
+                let mantissa = if mantissa.contains('.') { mantissa.to_string() } else { format!("{mantissa}.0") };
+                write!(f, "{mantissa}E{}", &exponent[1..])
+            }
+            None => write!(f, "{text}"),
+        }
+    }
+}
