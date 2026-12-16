@@ -418,7 +418,7 @@ impl Face {
             )?);
         }
         let mut outer_loop = outer_loop;
-        spread_seam_only_outer_loop(&mut outer_loop, &inner_loops, surface, tol);
+        spread_seam_only_outer_loop(&mut outer_loop, &inner_loops, surface, self.orientation, tol);
         settle_wrapping_seam_segment_by_area(&mut outer_loop, surface, self.orientation, tol);
 
         Ok(FacePcurves {
@@ -1055,9 +1055,11 @@ fn spread_seam_only_outer_loop(
     outer: &mut FacePcurveLoop,
     inner_loops: &[FacePcurveLoop],
     surface: &NurbsSurface3,
+    orientation: Orientation,
     tol: &Tolerance,
 ) {
-    if inner_loops.is_empty() || outer.segments.len() < 2 || outer.segments.len() % 2 != 0 {
+    let no_holes = inner_loops.is_empty();
+    if (no_holes && !seam_spread_no_holes()) || outer.segments.len() < 2 || outer.segments.len() % 2 != 0 {
         return;
     }
     let loop_area = |segments: &[FacePcurveSegment]| -> f64 {
@@ -1073,7 +1075,13 @@ fn spread_seam_only_outer_loop(
         }
         area * 0.5
     };
-    let inner_sum: f64 = inner_loops.iter().map(|l| loop_area(&l.segments)).sum();
+    // 穴の無い面（4-1003、既定オフ `ZENITH_SEAM_SPREAD_NO_HOLES=1`）は、穴の輪の
+    // 代わりに「逆向きの仮の穴」を置く: 外周は表向きなら正の面積、裏向きなら負。
+    let inner_sum: f64 = if no_holes {
+        if orientation == Orientation::Forward { -1.0 } else { 1.0 }
+    } else {
+        inner_loops.iter().map(|l| loop_area(&l.segments)).sum()
+    };
     if inner_sum == 0.0 {
         return;
     }
@@ -1144,6 +1152,12 @@ fn spread_seam_only_outer_loop(
         }
         return;
     }
+}
+
+/// 穴の無い面の継ぎ目だけの外周も周期の両端へ振り分ける（4-1003、既定オフ）。
+/// STEP から読み戻した周期1面の球は、外周が u=0 に落ちて幅0の輪になる。
+fn seam_spread_no_holes() -> bool {
+    std::env::var("ZENITH_SEAM_SPREAD_NO_HOLES").is_ok_and(|v| v == "1")
 }
 
 /// **継ぎ目に乗った区間の行き先を、囲む面積で決めます**（4-847。
