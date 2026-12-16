@@ -152,6 +152,9 @@ impl RevolveBuilder {
         }
         // 4-998（既定オフ `ZENITH_REVOLVE_ORIENT=1`）: 一周の組み立ては、輪郭の
         // 法線が回る向きと逆のときに外向きの面になる。逆でなければ輪郭を逆に回る。
+        if let Some(err) = profile_crosses_axis(wire, axis_origin, axis_dir, tol) {
+            return Err(err);
+        }
         let flipped;
         let wire = match oriented_profile(wire, axis_origin, axis_dir, false) {
             Some(w) => { flipped = w; &flipped }
@@ -371,6 +374,9 @@ impl RevolveBuilder {
         }
         // 4-998（既定オフ `ZENITH_REVOLVE_ORIENT=1`）: 部分回転の組み立ては、
         // 輪郭の法線が回る向きと同じときに外向きの面になる。
+        if let Some(err) = profile_crosses_axis(wire, axis_origin, axis_dir, tol) {
+            return Err(err);
+        }
         let flipped;
         let wire = match oriented_profile(wire, axis_origin, axis_dir, true) {
             Some(w) => { flipped = w; &flipped }
@@ -693,4 +699,47 @@ fn oriented_profile(
         })
         .collect();
     Some(zenith_topo::Wire::new(edges))
+}
+
+fn revolve_axis_check_enabled() -> bool {
+    std::env::var("ZENITH_REVOLVE_AXIS_CHECK").is_ok_and(|v| v == "1")
+}
+
+/// 4-999（既定オフ `ZENITH_REVOLVE_AXIS_CHECK=1`）: 輪郭が軸をまたぐと、回した
+/// 立体は自分と交わる。輪郭は軸を含む平面にあるので、その平面の中で軸に
+/// 垂直な向き（輪郭の重心の側）に測った符号付きの距離が、軸の向こう側へ
+/// 公差を超えて出る点があれば断る。点は稜ごとに 17 点の標本なので、標本の
+/// あいだでわずかにまたぐ形は見逃しうる（出た量も標本での値）。
+fn profile_crosses_axis(
+    wire: &zenith_topo::Wire,
+    axis_origin: Point3,
+    axis_dir: Vec3,
+    tol: &Tolerance,
+) -> Option<String> {
+    use zenith_geom::Curve3;
+    if !revolve_axis_check_enabled() {
+        return None;
+    }
+    let axis = axis_dir.try_normalize_safe(1e-12)?;
+    let mut points = Vec::new();
+    for oriented in &wire.edges {
+        let (t0, t1) = oriented.edge.curve.param_range();
+        for k in 0..=16 {
+            points.push(oriented.edge.curve.evaluate(t0 + (t1 - t0) * f64::from(k) / 16.0));
+        }
+    }
+    let radial = |p: &Point3| {
+        let v = p - axis_origin;
+        v - axis * v.dot(&axis)
+    };
+    let side = points.iter().map(radial).max_by(|a, b| a.norm().total_cmp(&b.norm()))?;
+    let side = side.try_normalize_safe(1e-12)?;
+    let worst = points.iter().map(|p| radial(p).dot(&side)).fold(f64::INFINITY, f64::min);
+    if worst < -tol.linear {
+        return Some(format!(
+            "Revolve profile crosses the axis (reaches {:.6} past it); the swept solid would intersect itself",
+            -worst
+        ));
+    }
+    None
 }

@@ -60,3 +60,22 @@ fn both_windings_give_outward_solids() {
         assert!(negatives > 0, "口を切った状態で裏返りが見えない（試験が働いていない）");
     }
 }
+
+/// 軸をまたぐ輪郭は断る（4-999、既定オフ `ZENITH_REVOLVE_AXIS_CHECK=1`）。
+#[test]
+fn profile_crossing_the_axis_is_refused() {
+    let tol = Tolerance::default();
+    let crossing = profile(&[(-2.0, 0.0), (6.0, 0.0), (6.0, 10.0), (-2.0, 10.0)], true);
+    let full = RevolveBuilder::revolve_wire_solid(&crossing, Point3::origin(), Vec3::z(), &tol);
+    let part = RevolveBuilder::revolve_wire_partial_solid(&crossing, Point3::origin(), Vec3::z(), 1.0, &tol);
+    let check_on = std::env::var("ZENITH_REVOLVE_AXIS_CHECK").is_ok_and(|v| v == "1");
+    println!("一周: {:?}", full.as_ref().err());
+    println!("1 rad: {:?}", part.as_ref().err());
+    if check_on {
+        assert!(full.unwrap_err().contains("crosses the axis"));
+        assert!(part.unwrap_err().contains("crosses the axis"));
+    }
+    // 軸から離れた輪郭は、口を入れても通る
+    let tube = profile(&[(5.0, 0.0), (8.0, 0.0), (8.0, 10.0), (5.0, 10.0)], true);
+    assert!(RevolveBuilder::revolve_wire_solid(&tube, Point3::origin(), Vec3::z(), &tol).is_ok());
+}
