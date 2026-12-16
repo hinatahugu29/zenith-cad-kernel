@@ -64,9 +64,24 @@ fn different_distances_on_the_same_rim_are_refused() {
     }
     let solid = PrimitiveBuilder::make_cylinder(10.0, 25.0).unwrap();
     let rim = top_rim(&solid, 10.0, 25.0);
-    let edges = vec![(rim[0], 1.0), (rim[1], 2.0)];
+    // 4 本とも頼み、1 本だけ幅を変える
+    let edges = vec![(rim[0], 1.0), (rim[1], 2.0), (rim[2], 1.0), (rim[3], 1.0)];
     let error = EdgeBlender::chamfer_edges(&solid, &edges).unwrap_err();
     assert!(error.contains("already chamfered"), "{error}");
+}
+
+/// 縁の 4 本のうち 2 本だけを頼むと、1 本目の面取りが縁を一周削り、頼んでいない
+/// 2 本まで削るので断る（4-1001 と同じ確かめ）。
+#[test]
+fn part_of_the_rim_is_refused() {
+    if !port_on() {
+        return;
+    }
+    let solid = PrimitiveBuilder::make_cylinder(10.0, 25.0).unwrap();
+    let rim = top_rim(&solid, 10.0, 25.0);
+    let edges = vec![(rim[0], 1.0), (rim[1], 1.0)];
+    let error = EdgeBlender::chamfer_edges(&solid, &edges).unwrap_err();
+    assert!(error.contains("not asked for"), "{error}");
 }
 
 /// 箱に開けた穴（凹んだ縁）でも同じ。削れる量は 2π(r + d/3)·d²/2。口オフでは断られる。

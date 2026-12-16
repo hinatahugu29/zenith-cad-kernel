@@ -315,9 +315,42 @@ impl EdgeBlender {
         // 前の面取りの鎖が一緒に削って消した稜と、その幅（4-997、既定オフ
         // `ZENITH_CHAMFER_EDGES_SKIP_CONSUMED=1`。フィレットの 4-947 と同じ形）
         let skip = chamfer_skip_consumed_enabled();
+        // 1 本ずつで断られたら、角で出会う面取り（4-994）として全部を平面の切り落としで
+        let fallback = |err: String| -> Result<Solid, String> {
+            if crate::vertex_blend::vertex_chamfer_enabled() {
+                return crate::vertex_blend::chamfer_edges_by_cuts(solid, edges)
+                    .map_err(|cut| format!("{err}; by cuts: {cut}"));
+            }
+            Err(err)
+        };
+        // 消えた稜の行き先は 4-1001 と同じに確かめる: 同じ直線・円の上に 1 本だけ残れば
+        // 追い、2 本以上なら割れた、直線でも円でもなければ確かめられないので断る。
+        // 頼まれていない元の稜が削られて消えたら断る。
         let mut consumed: Vec<(u64, f64)> = Vec::new();
-        for (index, (edge_id, distance)) in edges.iter().enumerate() {
+        let mut tracked: Vec<u64> = edge_ids(solid);
+        let mut wanted: Vec<u64> = edges.iter().map(|(id, _)| *id).collect();
+        let mut rebuilt: Vec<(u64, u64)> = Vec::new();
+        let mut split: Vec<(u64, usize)> = Vec::new();
+        let mut unknown: Vec<u64> = Vec::new();
+        for (index, (requested, distance)) in edges.iter().enumerate() {
+            let mut target = *requested;
+            if skip {
+                while let Some(&(_, new_id)) = rebuilt.iter().find(|(old, _)| *old == target) {
+                    target = new_id;
+                }
+            }
+            let edge_id = &target;
             if skip && !edge_ids(&current).contains(edge_id) {
+                if let Some((_, pieces)) = split.iter().find(|(id, _)| id == edge_id) {
+                    return fallback(format!(
+                        "chamfer {index} (edge {requested}): an earlier chamfer split this edge into {pieces} pieces"
+                    ));
+                }
+                if unknown.contains(edge_id) {
+                    return fallback(format!(
+                        "chamfer {index} (edge {requested}): the edge vanished in an earlier chamfer and it cannot be confirmed that it was chamfered"
+                    ));
+                }
                 if let Some((_, used)) = consumed.iter().find(|(id, _)| id == edge_id) {
                     if (used - distance).abs() <= 1e-12 * distance.abs().max(1.0) {
                         continue;
@@ -327,26 +360,50 @@ impl EdgeBlender {
                     ));
                 }
             }
+            let previous = current.clone();
             let before = if skip { edge_ids(&current) } else { Vec::new() };
             match Self::chamfer_edge(&current, *edge_id, *distance) {
                 Ok(next) => {
                     current = next;
                     if skip {
                         let after = edge_ids(&current);
-                        consumed.extend(
-                            before.into_iter().filter(|id| !after.contains(id)).map(|id| (id, *distance)),
-                        );
+                        for id in before.iter().filter(|id| !after.contains(id)) {
+                            if *id == *edge_id {
+                                consumed.push((*id, *distance));
+                                continue;
+                            }
+                            let fate = edge_by_id(&previous, *id)
+                                .map(|old| vanished_fate(&old, &before, &current))
+                                .unwrap_or(Fate::Unknown);
+                            let unasked = tracked.contains(id) && !wanted.contains(id);
+                            match fate {
+                                Fate::Rebuilt(new_id) => {
+                                    rebuilt.push((*id, new_id));
+                                    if tracked.contains(id) {
+                                        tracked.push(new_id);
+                                    }
+                                    if wanted.contains(id) {
+                                        wanted.push(new_id);
+                                    }
+                                }
+                                Fate::Split(pieces) => split.push((*id, pieces)),
+                                Fate::Consumed if unasked => {
+                                    return fallback(format!(
+                                        "chamfer {index} (edge {edge_id}): the chamfer also cut away edge {id}, which was not asked for"
+                                    ));
+                                }
+                                Fate::Consumed => consumed.push((*id, *distance)),
+                                Fate::Unknown if unasked => {
+                                    return fallback(format!(
+                                        "chamfer {index} (edge {edge_id}): edge {id}, which was not asked for, vanished and cannot be confirmed untouched"
+                                    ));
+                                }
+                                Fate::Unknown => unknown.push(*id),
+                            }
+                        }
                     }
                 }
-                Err(err) => {
-                    let err = format!("chamfer {index} (edge {edge_id}): {err}");
-                    // 角で出会う面取り（4-994）: 1 本ずつで断られたら、全部を平面の切り落としで
-                    if crate::vertex_blend::vertex_chamfer_enabled() {
-                        return crate::vertex_blend::chamfer_edges_by_cuts(solid, edges)
-                            .map_err(|cut| format!("{err}; by cuts: {cut}"));
-                    }
-                    return Err(err);
-                }
+                Err(err) => return fallback(format!("chamfer {index} (edge {edge_id}): {err}")),
             }
         }
         Ok(current)
