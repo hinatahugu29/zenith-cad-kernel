@@ -68,3 +68,45 @@ fn different_distances_on_the_same_rim_are_refused() {
     let error = EdgeBlender::chamfer_edges(&solid, &edges).unwrap_err();
     assert!(error.contains("already chamfered"), "{error}");
 }
+
+/// 箱に開けた穴（凹んだ縁）でも同じ。削れる量は 2π(r + d/3)·d²/2。口オフでは断られる。
+#[test]
+fn hole_rim_chamfers_match_pappus() {
+    use zenith_algo::{BooleanEngine, BooleanOpType, BrepTransform};
+    use zenith_math::{Tolerance, Vec3};
+    let pi = std::f64::consts::PI;
+    let params = TessellationParams::default();
+    let r = 5.0_f64;
+    let block = PrimitiveBuilder::make_box(20.0, 30.0, 40.0).unwrap();
+    let tool = BrepTransform::translate_solid(&PrimitiveBuilder::make_cylinder(r, 60.0).unwrap(), Vec3::new(10.0, 15.0, -10.0));
+    let holed = BooleanEngine::boolean_solids_exact(&block, &tool, BooleanOpType::Difference, &Tolerance::default()).unwrap();
+    let v0 = MassCalculator::compute_volume_from_brep(&holed, &params);
+    let mut rim = Vec::new();
+    for face in &holed.outer_shell.faces {
+        for o in face.outer_wire.edges.iter().chain(face.inner_wires.iter().flat_map(|w| w.edges.iter())) {
+            let e = &o.edge;
+            let (a, b) = e.curve.param_range();
+            let mid = e.curve.evaluate(0.5 * (a + b));
+            let on_rim = [e.start_vertex.point, e.end_vertex.point, mid]
+                .iter()
+                .all(|p| (p.z - 40.0).abs() < 1e-9 && (((p.x - 10.0).powi(2) + (p.y - 15.0).powi(2)).sqrt() - r).abs() < 1e-6);
+            if on_rim && !rim.contains(&e.id) {
+                rim.push(e.id);
+            }
+        }
+    }
+    assert_eq!(rim.len(), 4);
+    for d in [0.5, 1.0, 2.0, 4.0] {
+        let edges: Vec<(u64, f64)> = rim.iter().map(|&id| (id, d)).collect();
+        let result = EdgeBlender::chamfer_edges(&holed, &edges);
+        if !port_on() {
+            assert!(result.is_err(), "口オフでは 2 本目で断られる");
+            continue;
+        }
+        let cut = v0 - MassCalculator::compute_volume_from_brep(&result.unwrap(), &params);
+        let expect = 2.0 * pi * (r + d / 3.0) * d * d / 2.0;
+        let rel = ((cut - expect) / expect).abs();
+        eprintln!("穴縁 d={d}: 相対 {rel:e}");
+        assert!(rel <= 1e-9);
+    }
+}
