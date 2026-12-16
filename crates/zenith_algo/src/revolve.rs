@@ -150,6 +150,13 @@ impl RevolveBuilder {
         if !wire.is_closed(tol) {
             return Err("Revolve solid requires a closed wire".to_string());
         }
+        // 4-998（既定オフ `ZENITH_REVOLVE_ORIENT=1`）: 一周の組み立ては、輪郭の
+        // 法線が回る向きと逆のときに外向きの面になる。逆でなければ輪郭を逆に回る。
+        let flipped;
+        let wire = match oriented_profile(wire, axis_origin, axis_dir, false) {
+            Some(w) => { flipped = w; &flipped }
+            None => wire,
+        };
         let num_edges = wire.edges.len();
         if num_edges < 3 {
             return Err("Revolve solid requires at least 3 edges".to_string());
@@ -362,6 +369,13 @@ impl RevolveBuilder {
         if !wire.is_closed(tol) {
             return Err("Revolve solid requires a closed wire".to_string());
         }
+        // 4-998（既定オフ `ZENITH_REVOLVE_ORIENT=1`）: 部分回転の組み立ては、
+        // 輪郭の法線が回る向きと同じときに外向きの面になる。
+        let flipped;
+        let wire = match oriented_profile(wire, axis_origin, axis_dir, true) {
+            Some(w) => { flipped = w; &flipped }
+            None => wire,
+        };
         let num_edges = wire.edges.len();
         if num_edges < 3 {
             return Err("Revolve solid requires at least 3 edges".to_string());
@@ -619,4 +633,64 @@ fn create_cap_face(
         zenith_topo::FaceGeometry::Plane(plane),
         cap_wire,
     ))
+}
+
+fn revolve_orient_enabled() -> bool {
+    std::env::var("ZENITH_REVOLVE_ORIENT").is_ok_and(|v| v == "1")
+}
+
+/// 組み立てが外向きの面になる回りの輪郭を返す（向きがもう合っていれば None）。
+/// `along` が真なら、輪郭の法線が回る向き（軸 × 半径）と同じ向きを望む。
+fn oriented_profile(
+    wire: &zenith_topo::Wire,
+    axis_origin: Point3,
+    axis_dir: Vec3,
+    along: bool,
+) -> Option<zenith_topo::Wire> {
+    use zenith_geom::Curve3;
+    if !revolve_orient_enabled() {
+        return None;
+    }
+    let axis = axis_dir.try_normalize_safe(1e-12)?;
+    let mut points = Vec::new();
+    for oriented in &wire.edges {
+        let (t0, t1) = oriented.edge.curve.param_range();
+        let forward = oriented.orientation == zenith_topo::Orientation::Forward;
+        for k in 0..8 {
+            let f = f64::from(k) / 8.0;
+            let t = if forward { t0 + (t1 - t0) * f } else { t1 - (t1 - t0) * f };
+            points.push(oriented.edge.curve.evaluate(t));
+        }
+    }
+    let mut normal = Vec3::zeros();
+    for i in 0..points.len() {
+        let (c, n) = (points[i], points[(i + 1) % points.len()]);
+        normal.x += (c.y - n.y) * (c.z + n.z);
+        normal.y += (c.z - n.z) * (c.x + n.x);
+        normal.z += (c.x - n.x) * (c.y + n.y);
+    }
+    let centroid = points.iter().fold(Vec3::zeros(), |acc, p| acc + p.coords) / points.len() as f64;
+    let offset = Point3::from(centroid) - axis_origin;
+    let radial = offset - axis * offset.dot(&axis);
+    let sweep = axis.cross(&radial);
+    let sign = normal.dot(&sweep);
+    if sign == 0.0 || (sign > 0.0) == along {
+        return None;
+    }
+    let edges = wire
+        .edges
+        .iter()
+        .rev()
+        .map(|oriented| {
+            let edge = &oriented.edge;
+            let mut rebuilt = if oriented.orientation == zenith_topo::Orientation::Forward {
+                zenith_topo::Edge::new(edge.curve.reversed(), edge.end_vertex.clone(), edge.start_vertex.clone(), edge.tolerance)
+            } else {
+                zenith_topo::Edge::new(edge.curve.clone(), edge.start_vertex.clone(), edge.end_vertex.clone(), edge.tolerance)
+            };
+            rebuilt.id = edge.id;
+            zenith_topo::OrientedEdge::forward(rebuilt)
+        })
+        .collect();
+    Some(zenith_topo::Wire::new(edges))
 }
