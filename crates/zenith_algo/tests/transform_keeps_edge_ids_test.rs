@@ -81,3 +81,32 @@ fn mirrored_box_keeps_one_id_per_shared_edge() {
         assert!(ok, "稜 {id}: 削れ {removed}");
     }
 }
+
+/// 配列の各複写も共有稜は 1 つの ID で、複写どうしは ID を共有しない（4-995 の追記。円形配列の 0 番目だけは元の clone）。
+#[test]
+fn patterned_copies_keep_their_own_shared_ids() {
+    use zenith_algo::PatternBuilder;
+    use zenith_math::Point3;
+    let on = std::env::var("ZENITH_KEEP_EDGE_IDS").ok().as_deref() == Some("1");
+    let solid = PrimitiveBuilder::make_box(20.0, 30.0, 40.0).unwrap();
+    let base = ids(&solid);
+    let mut all = vec![
+        PatternBuilder::linear_pattern(&solid, Vec3::new(1.0, 0.0, 0.0), 50.0, 3).unwrap(),
+        PatternBuilder::circular_pattern(&solid, Point3::new(100.0, 0.0, 0.0), Vec3::new(0.3, 0.2, 1.0), 6.0, 4).unwrap(),
+    ];
+    // 円形配列の 0 番目は元の clone（同じ ID）。元と同じ位置なので、複写どうしだけを比べる
+    let _ = &base;
+    let mut seen: Vec<u64> = Vec::new();
+    for copies in all.drain(..) {
+        for c in &copies {
+            let got = ids(c);
+            if !on {
+                eprintln!("口オフ: 複写の ID は {} 個", got.len());
+                continue;
+            }
+            assert_eq!(got.len(), 12, "共有する稜は 1 つの ID");
+            assert!(got.iter().all(|id| !seen.contains(id)), "複写どうしは ID を共有しない");
+            seen.extend(got);
+        }
+    }
+}
