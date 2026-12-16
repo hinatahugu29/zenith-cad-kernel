@@ -567,6 +567,9 @@ fn walked_backwards(wire: &Wire) -> Wire {
                     edge.tolerance,
                 )
             };
+            // 同じ稜を逆から回っただけなので、ID は元のままにする。
+            let mut rebuilt = rebuilt;
+            rebuilt.id = edge.id;
             OrientedEdge::forward(rebuilt)
         })
         .collect();

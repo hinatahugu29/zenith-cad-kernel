@@ -117,3 +117,23 @@ fn circular_profile_oblique_and_backward() {
     println!("円の最悪の相対差 {worst:.2e}");
     assert!(worst < 1e-6, "円の体積が式と合わない: {worst:.2e}");
 }
+
+/// 逆向きに押し出しても、輪郭の稜の ID は残る（底の蓋の稜として）。
+#[test]
+fn backward_extrusion_keeps_profile_edge_ids() {
+    if !port_on() {
+        return;
+    }
+    let tol = Tolerance::default();
+    let wire = polygon(&rect(Vec3::x(), Vec3::y(), 10.0, 15.0));
+    let ids: std::collections::BTreeSet<u64> = wire.edges.iter().map(|e| e.edge.id).collect();
+    let solid = ExtrudeBuilder::extrude_wire(&wire, Vec3::new(2.0, 1.0, -30.0), &tol).unwrap();
+    let found: std::collections::BTreeSet<u64> = solid
+        .outer_shell
+        .faces
+        .iter()
+        .flat_map(|f| f.outer_wire.edges.iter().map(|e| e.edge.id))
+        .filter(|id| ids.contains(id))
+        .collect();
+    assert_eq!(found, ids, "輪郭の稜の ID が残っていない");
+}
