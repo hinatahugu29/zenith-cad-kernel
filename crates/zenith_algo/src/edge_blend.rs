@@ -217,10 +217,18 @@ impl EdgeBlender {
         let mut current = solid.clone();
         // 前の丸めの鎖が一緒に丸めて消した稜と、その半径（4-947）
         let mut consumed: Vec<(u64, f64)> = Vec::new();
-        // 作り直されただけの直線の稜の、新しい ID（4-1001、既定オフ
-        // `ZENITH_FILLET_EDGES_FOLLOW_REBUILT=1`）
+        // 4-1001（既定オフ `ZENITH_FILLET_EDGES_FOLLOW_REBUILT=1`）: 丸めのあとで消えた
+        // 元の稜の行き先を確かめる。同じ直線・円の上に 1 本だけ残っていれば作り直し
+        // （追って丸める）、2 本以上なら割れた（断る）、何も残らなければ丸めで消えた、
+        // 直線でも円でもなければ確かめられない（断る）。頼まれていない元の稜が丸めで
+        // 消えたら、鎖が頼まれた範囲の外へ伸びたので断る。
         let follow = follow_rebuilt_enabled();
+        let wanted: Vec<u64> = edges.iter().map(|(id, _)| *id).collect();
+        let mut tracked: Vec<u64> = edge_ids(solid);
+        let mut wanted_now = wanted.clone();
         let mut rebuilt: Vec<(u64, u64)> = Vec::new();
+        let mut split: Vec<(u64, usize)> = Vec::new();
+        let mut unknown: Vec<u64> = Vec::new();
         for (index, (requested, radius)) in edges.iter().enumerate() {
             let mut target = *requested;
             if follow {
@@ -230,6 +238,18 @@ impl EdgeBlender {
             }
             let edge_id = &target;
             if skip && !edge_ids(&current).contains(edge_id) {
+                if follow {
+                    if let Some((_, pieces)) = split.iter().find(|(id, _)| id == edge_id) {
+                        return Err(format!(
+                            "fillet {index} (edge {requested}): an earlier blend split this edge into {pieces} pieces; round them one at a time"
+                        ));
+                    }
+                    if unknown.contains(edge_id) {
+                        return Err(format!(
+                            "fillet {index} (edge {requested}): the edge vanished in an earlier blend and it cannot be confirmed that it was rounded"
+                        ));
+                    }
+                }
                 if let Some((_, used)) = consumed.iter().find(|(id, _)| id == edge_id) {
                     if (used - radius).abs() <= 1e-12 * radius.abs().max(1.0) {
                         continue;
@@ -239,30 +259,53 @@ impl EdgeBlender {
                     ));
                 }
             }
+            let previous = current.clone();
             let before = if skip { edge_ids(&current) } else { Vec::new() };
-            let lines_before = if skip && follow { line_edges(&current) } else { Vec::new() };
             current = Self::fillet_edge(&current, *edge_id, *radius)
                 .map_err(|err| format!("fillet {index} (edge {edge_id}): {err}"))?;
             if skip {
                 let after = edge_ids(&current);
-                let lines_after = if follow { line_edges(&current) } else { Vec::new() };
                 for id in before.iter().filter(|id| !after.contains(id)) {
-                    // 同じ直線の上に新しい稜が残っていれば、丸めたのではなく
-                    // 隣の丸めで切り詰められただけ（4-1001）。飛ばさずに追う。
-                    if *id != *edge_id {
-                        if let Some(&(_, a, b)) = lines_before.iter().find(|(old, _, _)| old == id) {
-                            if let Some(&(new_id, _, _)) = lines_after.iter().find(|(new_id, p, q)| {
-                                !before.contains(new_id) && on_line(a, b, *p) && on_line(a, b, *q)
-                            }) {
-                                rebuilt.push((*id, new_id));
-                                continue;
+                    if !follow || *id == *edge_id {
+                        consumed.push((*id, *radius));
+                        continue;
+                    }
+                    let fate = edge_by_id(&previous, *id)
+                        .map(|old| vanished_fate(&old, &before, &current))
+                        .unwrap_or(Fate::Unknown);
+                    let is_tracked = tracked.contains(id);
+                    match fate {
+                        Fate::Rebuilt(new_id) => {
+                            rebuilt.push((*id, new_id));
+                            if is_tracked {
+                                tracked.push(new_id);
+                            }
+                            if wanted_now.contains(id) {
+                                wanted_now.push(new_id);
                             }
                         }
+                        Fate::Split(pieces) => split.push((*id, pieces)),
+                        Fate::Consumed => {
+                            if is_tracked && !wanted_now.contains(id) {
+                                return Err(format!(
+                                    "fillet {index} (edge {edge_id}): the blend also rounded edge {id}, which was not asked for"
+                                ));
+                            }
+                            consumed.push((*id, *radius));
+                        }
+                        Fate::Unknown => {
+                            if is_tracked && !wanted_now.contains(id) {
+                                return Err(format!(
+                                    "fillet {index} (edge {edge_id}): edge {id}, which was not asked for, vanished and cannot be confirmed untouched"
+                                ));
+                            }
+                            unknown.push(*id);
+                        }
                     }
-                    consumed.push((*id, *radius));
                 }
             }
         }
+        let _ = &wanted;
         Ok(current)
     }
 
@@ -2449,23 +2492,147 @@ fn follow_rebuilt_enabled() -> bool {
     std::env::var("ZENITH_FILLET_EDGES_FOLLOW_REBUILT").is_ok_and(|v| v == "1")
 }
 
-/// 直線の稜（1 次、制御点 2 つ）の ID と両端
-fn line_edges(solid: &Solid) -> Vec<(u64, Point3, Point3)> {
-    let mut out: Vec<(u64, Point3, Point3)> = Vec::new();
+/// 消えた稜の行き先（4-1001）
+pub(crate) enum Fate {
+    /// 同じ直線・円の上に新しい稜が 1 本だけ残った（切り詰められただけ）
+    Rebuilt(u64),
+    /// 同じ直線・円の上に新しい稜が 2 本以上（割れた）
+    Split(usize),
+    /// 同じ直線・円の上に何も残らない（丸め・面取りで消えた）
+    Consumed,
+    /// 直線でも円でもないので確かめられない
+    Unknown,
+}
+
+/// 稜が乗る直線か円
+enum Carrier {
+    Line(Point3, Point3),
+    Circle(Point3, Vec3, f64),
+}
+
+pub(crate) fn edge_by_id(solid: &Solid, id: u64) -> Option<Edge> {
     for face in &solid.outer_shell.faces {
         for wire in std::iter::once(&face.outer_wire).chain(face.inner_wires.iter()) {
             for oriented in &wire.edges {
-                let edge = &oriented.edge;
-                if edge.curve.degree == 1
-                    && edge.curve.control_points.len() == 2
-                    && !out.iter().any(|(id, _, _)| *id == edge.id)
-                {
-                    out.push((edge.id, edge.start_vertex.point, edge.end_vertex.point));
+                if oriented.edge.id == id {
+                    return Some(oriented.edge.clone());
+                }
+            }
+        }
+    }
+    None
+}
+
+fn all_edges(solid: &Solid) -> Vec<Edge> {
+    let mut out: Vec<Edge> = Vec::new();
+    for face in &solid.outer_shell.faces {
+        for wire in std::iter::once(&face.outer_wire).chain(face.inner_wires.iter()) {
+            for oriented in &wire.edges {
+                if !out.iter().any(|e| e.id == oriented.edge.id) {
+                    out.push(oriented.edge.clone());
                 }
             }
         }
     }
     out
+}
+
+fn is_line(edge: &Edge) -> bool {
+    edge.curve.degree == 1 && edge.curve.control_points.len() == 2
+}
+
+/// 2 次の稜の各区間で、5 点が中心 c・法線 n・半径 r の円の上にあるか。
+/// 2 次の有理曲線（円錐曲線）は 5 点で決まるので、5 点が円に乗れば区間全体が円。
+fn conic_spans_on_circle(edge: &Edge, c: Point3, n: Vec3, r: f64, tol: f64) -> bool {
+    if edge.curve.degree != 2 {
+        return false;
+    }
+    let mut breaks: Vec<f64> = Vec::new();
+    for &k in edge.curve.knots.knots.iter() {
+        if breaks.last().map_or(true, |&last| k > last) {
+            breaks.push(k);
+        }
+    }
+    if breaks.len() < 2 {
+        return false;
+    }
+    for pair in breaks.windows(2) {
+        for i in 1..=5 {
+            let t = pair[0] + (pair[1] - pair[0]) * i as f64 / 6.0;
+            let p = edge.curve.evaluate(t) - c;
+            if (p.norm() - r).abs() > tol || p.dot(&n).abs() > tol {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+fn carrier_of(edge: &Edge) -> Option<Carrier> {
+    if is_line(edge) {
+        return Some(Carrier::Line(edge.start_vertex.point, edge.end_vertex.point));
+    }
+    if edge.curve.degree != 2 {
+        return None;
+    }
+    let (t0, t1) = edge.curve.param_range();
+    let a = edge.curve.evaluate(t0);
+    let b = edge.curve.evaluate((t0 + t1) * 0.5);
+    let e = edge.curve.evaluate(t1);
+    // 3 点の外接円
+    let (u, v) = (b - a, e - a);
+    let w = u.cross(&v);
+    let ww = w.norm_squared();
+    if !(ww > 0.0) {
+        return None;
+    }
+    let centre = a + (w.cross(&u) * v.norm_squared() + v.cross(&w) * u.norm_squared()) / (2.0 * ww);
+    let radius = (a - centre).norm();
+    let normal = w / ww.sqrt();
+    let tol = 1e-9 * radius.max(1.0);
+    conic_spans_on_circle(edge, centre, normal, radius, tol).then_some(Carrier::Circle(centre, normal, radius))
+}
+
+fn lies_on(carrier: &Carrier, old: &Edge, edge: &Edge) -> bool {
+    match carrier {
+        Carrier::Line(a, b) => {
+            if !is_line(edge) {
+                return false;
+            }
+            let d = *b - *a;
+            let length = d.norm();
+            let slack = 1e-9 * length.max(1.0);
+            [edge.start_vertex.point, edge.end_vertex.point].iter().all(|p| {
+                let along = (*p - *a).dot(&d) / length;
+                on_line(*a, *b, *p) && along >= -slack && along <= length + slack
+            })
+        }
+        Carrier::Circle(c, n, r) => {
+            let tol = 1e-9 * r.max(1.0);
+            if !conic_spans_on_circle(edge, *c, *n, *r, tol) {
+                return false;
+            }
+            let (t0, t1) = edge.curve.param_range();
+            on_arc(old, *c, *r, edge.curve.evaluate((t0 + t1) * 0.5))
+        }
+    }
+}
+
+/// 消えた稜 `old` が、新しい形 `after` でどうなったか（`before` は前の形の稜 ID）
+pub(crate) fn vanished_fate(old: &Edge, before: &[u64], after: &Solid) -> Fate {
+    let Some(carrier) = carrier_of(old) else {
+        return Fate::Unknown;
+    };
+    let pieces: Vec<u64> = all_edges(after)
+        .iter()
+        .filter(|e| !before.contains(&e.id) && lies_on(&carrier, old, e))
+        .map(|e| e.id)
+        .collect();
+    match pieces.len() {
+        0 => Fate::Consumed,
+        1 => Fate::Rebuilt(pieces[0]),
+        n => Fate::Split(n),
+    }
 }
 
 /// 点 `p` が a, b を通る直線の上にあるか（距離を直接測る。長さに比例した許容）
@@ -4052,4 +4219,57 @@ fn fit_exact_curve(point: &dyn Fn(f64) -> Option<Point3>, s: f64) -> Result<(Nur
         last = format!("off by {error:.3e}");
     }
     Err(last)
+}
+
+#[cfg(test)]
+mod vanished_fate_tests {
+    use super::*;
+    use crate::{BooleanEngine, BooleanOpType, BrepTransform, PrimitiveBuilder};
+    use zenith_math::Tolerance;
+
+    /// 箱の手前下の稜（y=0, z=0 の x 方向）
+    fn front_bottom(solid: &Solid) -> Edge {
+        all_edges(solid)
+            .into_iter()
+            .find(|e| {
+                is_line(e)
+                    && [e.start_vertex.point, e.end_vertex.point].iter().all(|p| p.y.abs() < 1e-12 && p.z.abs() < 1e-12)
+                    && (e.end_vertex.point.x - e.start_vertex.point.x).abs() > 19.0
+            })
+            .unwrap()
+    }
+
+    /// 稜の真ん中に溝を切ると、同じ直線の上に 2 本残る → 割れた（4-1001）
+    #[test]
+    fn notch_splits_the_edge_in_two() {
+        let block = PrimitiveBuilder::make_box(20.0, 30.0, 40.0).unwrap();
+        let old = front_bottom(&block);
+        let before = edge_ids(&block);
+        let slot = BrepTransform::translate_solid(&PrimitiveBuilder::make_box(4.0, 5.0, 5.0).unwrap(), Vec3::new(8.0, -1.0, -1.0));
+        let notched = BooleanEngine::boolean_solids_exact(&block, &slot, BooleanOpType::Difference, &Tolerance::default()).unwrap();
+        assert!(matches!(vanished_fate(&old, &before, &notched), Fate::Split(2)));
+        // 端だけ削ると 1 本残る → 作り直し
+        let corner = BrepTransform::translate_solid(&PrimitiveBuilder::make_box(4.0, 5.0, 5.0).unwrap(), Vec3::new(-1.0, -1.0, -1.0));
+        let trimmed = BooleanEngine::boolean_solids_exact(&block, &corner, BooleanOpType::Difference, &Tolerance::default()).unwrap();
+        assert!(matches!(vanished_fate(&old, &before, &trimmed), Fate::Rebuilt(_)));
+        // 稜を丸ごと削る → 何も残らない
+        let strip = BrepTransform::translate_solid(&PrimitiveBuilder::make_box(22.0, 5.0, 5.0).unwrap(), Vec3::new(-1.0, -1.0, -1.0));
+        let cut = BooleanEngine::boolean_solids_exact(&block, &strip, BooleanOpType::Difference, &Tolerance::default()).unwrap();
+        assert!(matches!(vanished_fate(&old, &before, &cut), Fate::Consumed));
+    }
+
+    /// 円の稜は円として見分け、直線でも円でもない稜は確かめられない
+    #[test]
+    fn arcs_are_recognised_and_other_curves_are_not() {
+        let cylinder = PrimitiveBuilder::make_cylinder(5.0, 10.0).unwrap();
+        let arc = all_edges(&cylinder).into_iter().find(|e| e.curve.degree == 2).unwrap();
+        assert!(matches!(carrier_of(&arc), Some(Carrier::Circle(..))));
+        let before = edge_ids(&cylinder);
+        // 同じ形の中では、元の弧そのもの（前からある ID）は数えないので何も残らない
+        assert!(matches!(vanished_fate(&arc, &before, &cylinder), Fate::Consumed));
+        let mut wavy = arc.clone();
+        let mid = wavy.curve.control_points.len() / 2;
+        wavy.curve.control_points[mid].weight *= 1.5;
+        assert!(carrier_of(&wavy).is_none(), "重みを崩した 2 次曲線は円ではない");
+    }
 }
