@@ -53,3 +53,39 @@ fn every_box_edge_is_rounded() {
         }
     }
 }
+
+/// 四角柱（頂点が (±5,0)、(0,±5)）の上の縁 4 本。口オフでは 1 本を丸めずに返す
+/// （面 13）。口オンでは面 18。4-992 の性質で縦の稜も同じ半径で丸まるので、
+/// 体積は (h−r)(s²−(4−π)r²) + (s−2r)²r + πr²(s−2r) + 2πr³/3（s は辺の長さ）。
+#[test]
+fn square_prism_top_rim_is_rounded_all_round() {
+    let params = TessellationParams::default();
+    let (h, s) = (10.0_f64, 5.0 * 2f64.sqrt());
+    let pi = std::f64::consts::PI;
+    let prism = PrimitiveBuilder::make_regular_prism(4, 5.0, h).unwrap();
+    let mut top = Vec::new();
+    for face in &prism.outer_shell.faces {
+        for o in &face.outer_wire.edges {
+            let e = &o.edge;
+            if (e.start_vertex.point.z - h).abs() < 1e-9 && (e.end_vertex.point.z - h).abs() < 1e-9 && !top.contains(&e.id) {
+                top.push(e.id);
+            }
+        }
+    }
+    assert_eq!(top.len(), 4);
+    for r in [0.5_f64, 1.0, 2.0] {
+        let edges: Vec<(u64, f64)> = top.iter().map(|&id| (id, r)).collect();
+        let solid = EdgeBlender::fillet_edges(&prism, &edges).unwrap();
+        let faces = solid.outer_shell.faces.len();
+        if !port_on() {
+            assert_eq!(faces, 13, "4-1001 の誤答（1 本を丸めずに返す）");
+            continue;
+        }
+        let expect = (h - r) * (s * s - (4.0 - pi) * r * r) + (s - 2.0 * r).powi(2) * r + pi * r * r * (s - 2.0 * r) + 2.0 * pi * r.powi(3) / 3.0;
+        let v = MassCalculator::compute_volume_from_brep(&solid, &params);
+        let rel = ((v - expect) / expect).abs();
+        eprintln!("四角柱 r={r}: 面 {faces} 相対 {rel:e}");
+        assert_eq!(faces, 18);
+        assert!(rel <= 1e-9);
+    }
+}
