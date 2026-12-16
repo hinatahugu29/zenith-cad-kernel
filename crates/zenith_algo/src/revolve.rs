@@ -201,6 +201,26 @@ impl RevolveBuilder {
             }
             rotated_vertices.push(v_row);
         }
+        // 4-1000（既定オフ `ZENITH_REVOLVE_ON_AXIS=1`）: 軸の上の頂点は回しても
+        // 動かないので、全部の段で同じ頂点を使う（円錐の頂点と同じ扱い）。
+        let on_axis_port = revolve_on_axis_enabled();
+        let on_axis: Vec<bool> = wire
+            .edges
+            .iter()
+            .map(|oe| {
+                let v_p = oe.start_vertex().point - axis_origin;
+                (v_p - axis_dir * v_p.dot(&axis_dir)).norm() < 1e-9
+            })
+            .collect();
+        if on_axis_port {
+            for seg in 1..=num_segments {
+                for i in 0..num_edges {
+                    if on_axis[i] {
+                        rotated_vertices[seg][i] = rotated_vertices[0][i].clone();
+                    }
+                }
+            }
+        }
 
         // 2. 各セグメント（0..4）における各プロファイルエッジを生成
         // profile_edges[seg_idx][edge_idx]
@@ -318,15 +338,29 @@ impl RevolveBuilder {
 
                 let bot_arc = arc_edges[seg][i].clone();
                 let top_arc = arc_edges[seg][next_i].clone();
+                if on_axis_port && on_axis[i] && on_axis[next_i] {
+                    // 軸の上を走る稜は面を作らない（中点も軸の上のときだけ）
+                    use zenith_geom::Curve3;
+                    let curve = &wire.edges[i].edge.curve;
+                    let (t0, t1) = curve.param_range();
+                    let v_m = curve.evaluate(0.5 * (t0 + t1)) - axis_origin;
+                    if (v_m - axis_dir * v_m.dot(&axis_dir)).norm() < 1e-9 {
+                        continue;
+                    }
+                }
 
                 // 母線方向を逆に取るぶん、ワイヤも逆に回す。
                 // [Bot(arc), Right(prof), Rev(Top)(arc), Rev(Left)(prof)]
-                let face_wire = zenith_topo::Wire::new(vec![
-                    zenith_topo::OrientedEdge::forward(bot_arc.clone()),
-                    zenith_topo::OrientedEdge::forward(right_edge.clone()),
-                    zenith_topo::OrientedEdge::reversed(top_arc.clone()),
-                    zenith_topo::OrientedEdge::reversed(left_edge.clone()),
-                ]);
+                let mut wire_edges = Vec::with_capacity(4);
+                if !(on_axis_port && on_axis[i]) {
+                    wire_edges.push(zenith_topo::OrientedEdge::forward(bot_arc.clone()));
+                }
+                wire_edges.push(zenith_topo::OrientedEdge::forward(right_edge.clone()));
+                if !(on_axis_port && on_axis[next_i]) {
+                    wire_edges.push(zenith_topo::OrientedEdge::reversed(top_arc.clone()));
+                }
+                wire_edges.push(zenith_topo::OrientedEdge::reversed(left_edge.clone()));
+                let face_wire = zenith_topo::Wire::new(wire_edges);
 
                 // 単一回転セグメント有理NURBS曲面の構築
                 let curve = &left_edge.curve;
@@ -422,6 +456,25 @@ impl RevolveBuilder {
             }
             rotated_vertices.push(v_row);
         }
+        // 4-1000: 軸の上の頂点は全部の段で同じ頂点を使う（一周と同じ）
+        let on_axis_port = revolve_on_axis_enabled();
+        let on_axis: Vec<bool> = wire
+            .edges
+            .iter()
+            .map(|oe| {
+                let v_p = oe.start_vertex().point - axis_origin;
+                (v_p - axis_dir * v_p.dot(&axis_dir)).norm() < 1e-9
+            })
+            .collect();
+        if on_axis_port {
+            for seg in 1..rotated_vertices.len() {
+                for i in 0..num_edges {
+                    if on_axis[i] {
+                        rotated_vertices[seg][i] = rotated_vertices[0][i].clone();
+                    }
+                }
+            }
+        }
 
         // 2. 各セグメント（0..=num_segments）におけるプロファイルエッジ群
         let mut profile_edges: Vec<Vec<zenith_topo::Edge>> = Vec::with_capacity(num_segments + 1);
@@ -514,6 +567,26 @@ impl RevolveBuilder {
             arc_edges.push(seg_arcs);
         }
 
+        // 4-1000: 軸の上を走る稜（両端と中点が軸の上）は、全部の段で同じ稜を
+        // 使い、側面を作らない。始点と終点の蓋がこの 1 本を共有する。
+        let mut along_axis = vec![false; num_edges];
+        if on_axis_port {
+            use zenith_geom::Curve3;
+            for i in 0..num_edges {
+                if on_axis[i] && on_axis[(i + 1) % num_edges] {
+                    let curve = &wire.edges[i].edge.curve;
+                    let (t0, t1) = curve.param_range();
+                    let v_m = curve.evaluate(0.5 * (t0 + t1)) - axis_origin;
+                    if (v_m - axis_dir * v_m.dot(&axis_dir)).norm() < 1e-9 {
+                        along_axis[i] = true;
+                        for seg in 1..profile_edges.len() {
+                            profile_edges[seg][i] = profile_edges[0][i].clone();
+                        }
+                    }
+                }
+            }
+        }
+
         // 4. 側面Face群の生成
         let mut faces = Vec::with_capacity(num_segments * num_edges + 2);
 
@@ -525,13 +598,20 @@ impl RevolveBuilder {
                 let right_edge = profile_edges[seg + 1][i].clone();
                 let bot_arc = arc_edges[seg][i].clone();
                 let top_arc = arc_edges[seg][next_i].clone();
+                if along_axis[i] {
+                    continue;
+                }
 
-                let face_wire = zenith_topo::Wire::new(vec![
-                    zenith_topo::OrientedEdge::forward(left_edge.clone()),
-                    zenith_topo::OrientedEdge::forward(top_arc.clone()),
-                    zenith_topo::OrientedEdge::reversed(right_edge.clone()),
-                    zenith_topo::OrientedEdge::reversed(bot_arc.clone()),
-                ]);
+                let mut wire_edges = Vec::with_capacity(4);
+                wire_edges.push(zenith_topo::OrientedEdge::forward(left_edge.clone()));
+                if !(on_axis_port && on_axis[next_i]) {
+                    wire_edges.push(zenith_topo::OrientedEdge::forward(top_arc.clone()));
+                }
+                wire_edges.push(zenith_topo::OrientedEdge::reversed(right_edge.clone()));
+                if !(on_axis_port && on_axis[i]) {
+                    wire_edges.push(zenith_topo::OrientedEdge::reversed(bot_arc.clone()));
+                }
+                let face_wire = zenith_topo::Wire::new(wire_edges);
 
                 let curve = &left_edge.curve;
                 let surf = Self::revolve_curve_segment(curve, axis_origin, axis_dir, d_theta, tol)?;
@@ -742,4 +822,8 @@ fn profile_crosses_axis(
         ));
     }
     None
+}
+
+fn revolve_on_axis_enabled() -> bool {
+    std::env::var("ZENITH_REVOLVE_ON_AXIS").is_ok_and(|v| v == "1")
 }

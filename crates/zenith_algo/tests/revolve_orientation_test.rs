@@ -79,3 +79,59 @@ fn profile_crossing_the_axis_is_refused() {
     let tube = profile(&[(5.0, 0.0), (8.0, 0.0), (8.0, 10.0), (5.0, 10.0)], true);
     assert!(RevolveBuilder::revolve_wire_solid(&tube, Point3::origin(), Vec3::z(), &tol).is_ok());
 }
+
+/// 軸に触れる輪郭を回す（4-1000、既定オフ `ZENITH_REVOLVE_ON_AXIS=1`）。
+/// 軸の上に辺がある長方形 → 円柱、軸に頂点で触れる三角形 → 円錐、
+/// 軸の上に辺がある台形 → 円錐台。体積は閉じた式 × 角/2π（大きさで比べる）。
+#[test]
+fn profiles_touching_the_axis() {
+    let tol = Tolerance::default();
+    let params = TessellationParams::default();
+    let pi = std::f64::consts::PI;
+    let port = std::env::var("ZENITH_REVOLVE_ON_AXIS").is_ok_and(|v| v == "1");
+    let shapes: Vec<(&str, Vec<(f64, f64)>, f64)> = vec![
+        ("円柱", vec![(0.0, 0.0), (6.0, 0.0), (6.0, 10.0), (0.0, 10.0)], pi * 36.0 * 10.0),
+        ("円柱 逆回り", vec![(0.0, 0.0), (0.0, 10.0), (6.0, 10.0), (6.0, 0.0)], pi * 36.0 * 10.0),
+        ("円錐", vec![(0.0, 0.0), (6.0, 0.0), (0.0, 10.0)], pi * 36.0 * 10.0 / 3.0),
+        ("円錐台", vec![(0.0, 0.0), (6.0, 0.0), (3.0, 10.0), (0.0, 10.0)], pi * 10.0 / 3.0 * (36.0 + 18.0 + 9.0)),
+    ];
+    let mut worst = 0.0_f64;
+    let mut refused = 0;
+    let mut negatives = 0;
+    for (name, points, full) in &shapes {
+        for plane_y in [true, false] {
+            let wire = profile(points, plane_y);
+            for degrees in [30.0_f64, 90.0, 180.0, 270.0, 360.0] {
+                let result = if degrees == 360.0 {
+                    RevolveBuilder::revolve_wire_solid(&wire, Point3::origin(), Vec3::z(), &tol)
+                } else {
+                    RevolveBuilder::revolve_wire_partial_solid(&wire, Point3::origin(), Vec3::z(), degrees.to_radians(), &tol)
+                };
+                match result {
+                    Ok(solid) => {
+                        let volume = MassCalculator::compute_volume_from_brep(&solid, &params);
+                        let expected = full * degrees / 360.0;
+                        let relative = ((volume.abs() - expected) / expected).abs();
+                        worst = worst.max(relative);
+                        if volume < 0.0 {
+                            negatives += 1;
+                        }
+                        println!("{name} {degrees}°: 体積 {volume:.6} 式 {expected:.6} 相対 {relative:.2e} 面 {}", solid.outer_shell.faces.len());
+                    }
+                    Err(error) => {
+                        refused += 1;
+                        println!("{name} {degrees}°: 断られた {}", &error[..error.len().min(90)]);
+                    }
+                }
+            }
+        }
+    }
+    println!("断られた {refused} 件、最悪の相対差 {worst:.2e}");
+    assert!(worst < 1e-9, "体積が式と合わない: {worst:.2e}");
+    if port {
+        assert_eq!(refused, 0, "口を入れても断られた");
+        if port_on() {
+            assert_eq!(negatives, 0, "4-998 と一緒に入れても裏返った立体が返った");
+        }
+    }
+}
