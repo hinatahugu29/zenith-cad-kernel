@@ -404,7 +404,7 @@ impl StepExporter {
             .join(",");
         let knot_str = knots
             .iter()
-            .map(|k| format!("{k:.12}"))
+            .map(|k| format!("{}", R(*k)))
             .collect::<Vec<_>>()
             .join(",");
         let points = pt_ids.join(",");
