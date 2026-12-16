@@ -340,7 +340,6 @@ impl RevolveBuilder {
                 let top_arc = arc_edges[seg][next_i].clone();
                 if on_axis_port && on_axis[i] && on_axis[next_i] {
                     // 軸の上を走る稜は面を作らない（中点も軸の上のときだけ）
-                    use zenith_geom::Curve3;
                     let curve = &wire.edges[i].edge.curve;
                     let (t0, t1) = curve.param_range();
                     let v_m = curve.evaluate(0.5 * (t0 + t1)) - axis_origin;
@@ -571,7 +570,6 @@ impl RevolveBuilder {
         // 使い、側面を作らない。始点と終点の蓋がこの 1 本を共有する。
         let mut along_axis = vec![false; num_edges];
         if on_axis_port {
-            use zenith_geom::Curve3;
             for i in 0..num_edges {
                 if on_axis[i] && on_axis[(i + 1) % num_edges] {
                     let curve = &wire.edges[i].edge.curve;
@@ -733,7 +731,6 @@ fn oriented_profile(
     axis_dir: Vec3,
     along: bool,
 ) -> Option<zenith_topo::Wire> {
-    use zenith_geom::Curve3;
     if !revolve_orient_enabled() {
         return None;
     }
@@ -787,34 +784,46 @@ fn revolve_axis_check_enabled() -> bool {
 
 /// 4-999（既定オフ `ZENITH_REVOLVE_AXIS_CHECK=1`）: 輪郭が軸をまたぐと、回した
 /// 立体は自分と交わる。輪郭は軸を含む平面にあるので、その平面の中で軸に
-/// 垂直な向き（輪郭の重心の側）に測った符号付きの距離が、軸の向こう側へ
-/// 公差を超えて出る点があれば断る。点は稜ごとに 17 点の標本なので、標本の
-/// あいだでわずかにまたぐ形は見逃しうる（出た量も標本での値）。
+/// 垂直な向き `side`（軸からいちばん遠い頂点の側）に測った符号付きの距離
+/// `f(p) = (p − o)·side` の最小を稜ごとに**厳密に**求め、軸の向こう側へ公差を
+/// 超えて出れば断る。`f` は p について一次なので:
+/// - 直線（次数 1）: 最小は制御点（折れ線の頂点）のどれか。
+/// - 円弧（次数 2・制御点 3・1 区間の有理 2 次で、重みが円の条件を満たすもの）:
+///   最小は両端か、円の上で `f` が最小になる点 `c − r·u`（`u` は `side` を円の
+///   平面に落として正規化したもの）がその弧の上にあるならその点。
+/// - それ以外の曲線は判定できないので断る（標本では測らない。4-854/4-855）。
 fn profile_crosses_axis(
     wire: &zenith_topo::Wire,
     axis_origin: Point3,
     axis_dir: Vec3,
     tol: &Tolerance,
 ) -> Option<String> {
-    use zenith_geom::Curve3;
     if !revolve_axis_check_enabled() {
         return None;
     }
     let axis = axis_dir.try_normalize_safe(1e-12)?;
-    let mut points = Vec::new();
-    for oriented in &wire.edges {
-        let (t0, t1) = oriented.edge.curve.param_range();
-        for k in 0..=16 {
-            points.push(oriented.edge.curve.evaluate(t0 + (t1 - t0) * f64::from(k) / 16.0));
-        }
-    }
     let radial = |p: &Point3| {
         let v = p - axis_origin;
         v - axis * v.dot(&axis)
     };
-    let side = points.iter().map(radial).max_by(|a, b| a.norm().total_cmp(&b.norm()))?;
-    let side = side.try_normalize_safe(1e-12)?;
-    let worst = points.iter().map(|p| radial(p).dot(&side)).fold(f64::INFINITY, f64::min);
+    let side = wire
+        .edges
+        .iter()
+        .map(|oe| radial(&oe.start_vertex().point))
+        .max_by(|a, b| a.norm().total_cmp(&b.norm()))?
+        .try_normalize_safe(1e-12)?;
+    let f = |p: &Point3| (p - axis_origin).dot(&side);
+    let mut worst = f64::INFINITY;
+    for (index, oriented) in wire.edges.iter().enumerate() {
+        match edge_min_along(&oriented.edge.curve, &side, &f) {
+            Ok(value) => worst = worst.min(value),
+            Err(why) => {
+                return Some(format!(
+                    "Revolve axis check cannot measure edge {index} of the profile exactly ({why}); only lines and circular arcs are supported"
+                ))
+            }
+        }
+    }
     if worst < -tol.linear {
         return Some(format!(
             "Revolve profile crosses the axis (reaches {:.6} past it); the swept solid would intersect itself",
@@ -822,6 +831,54 @@ fn profile_crosses_axis(
         ));
     }
     None
+}
+
+/// 曲線の上の一次関数 `f` の最小（直線と円弧だけ、厳密）。
+fn edge_min_along(curve: &NurbsCurve3, side: &Vec3, f: &dyn Fn(&Point3) -> f64) -> Result<f64, String> {
+    let cps = &curve.control_points;
+    if curve.degree == 1 {
+        return Ok(cps.iter().map(|cp| f(&cp.point)).fold(f64::INFINITY, f64::min));
+    }
+    if curve.degree != 2 || cps.len() != 3 {
+        return Err(format!("degree {} with {} control points", curve.degree, cps.len()));
+    }
+    let (p0, p1, p2) = (cps[0].point, cps[1].point, cps[2].point);
+    let (w0, w1, w2) = (cps[0].weight, cps[1].weight, cps[2].weight);
+    // 端の重みを 1 にそろえた中の重み（有理 2 次の標準形）
+    let w = w1 / (w0 * w2).sqrt();
+    let chord_mid = Point3::from((p0.coords + p2.coords) * 0.5);
+    let leg = (p1 - p0).norm();
+    let leg2 = (p1 - p2).norm();
+    let half_chord = (p0 - chord_mid).norm();
+    let depth = (p1 - chord_mid).norm();
+    let ends = f(&p0).min(f(&p2));
+    if leg <= 0.0 || depth <= 0.0 || (leg - leg2).abs() > 1e-9 * leg {
+        return Err("not a symmetric conic arc".to_string());
+    }
+    // 円弧なら w = cos(半角) = 半弦 / 脚
+    if (w - half_chord / leg).abs() > 1e-9 {
+        return Err(format!("conic arc that is not circular (weight {w:.12})"));
+    }
+    let to_center = (chord_mid - p1) / depth;
+    let center = p1 + to_center * (leg * leg / depth);
+    let radius = (center - p0).norm();
+    let normal = (p0 - p1).cross(&(p2 - p1));
+    let normal = match normal.try_normalize_safe(1e-12) {
+        Some(n) => n,
+        None => return Ok(ends),
+    };
+    let in_plane = side - normal * side.dot(&normal);
+    let u = match in_plane.try_normalize_safe(1e-12) {
+        Some(u) => u,
+        None => return Ok(ends), // 弧の平面が side に垂直: f は弧の上で一定
+    };
+    let lowest = center - u * radius;
+    // 1 区間の円弧は半周未満なので、弦について中の制御点と同じ側なら弧の上
+    if (lowest - chord_mid).dot(&(p1 - chord_mid)) > 0.0 {
+        Ok(ends.min(f(&lowest)))
+    } else {
+        Ok(ends)
+    }
 }
 
 fn revolve_on_axis_enabled() -> bool {

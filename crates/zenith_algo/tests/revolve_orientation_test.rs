@@ -135,3 +135,80 @@ fn profiles_touching_the_axis() {
         }
     }
 }
+
+/// 円弧の稜が膨らんで軸をまたぐ形を、厳密に見分ける（4-999）。端点はどれも
+/// 軸の手前（x = 1）にあり、左の稜だけが弦 10・矢 s の円弧で軸の側へ膨らむ。
+/// 矢 s が 1 を超えると軸をまたぐ（ちょうど 1 で軸に接する）。
+#[test]
+fn bulging_arc_is_measured_exactly() {
+    use zenith_geom::{ControlPoint3, KnotVector, NurbsCurve3};
+    let check_on = std::env::var("ZENITH_REVOLVE_AXIS_CHECK").is_ok_and(|v| v == "1");
+    let tol = Tolerance::default();
+    let make = |sagitta: f64| -> Wire {
+        let p = |x: f64, z: f64| Point3::new(x, 0.0, z);
+        let (a, b, c, d) = (p(1.0, 0.0), p(6.0, 0.0), p(6.0, 10.0), p(1.0, 10.0));
+        let v: Vec<Vertex> = [a, b, c, d].into_iter().map(Vertex::from_point).collect();
+        let half = 5.0;
+        let radius = (half * half + sagitta * sagitta) / (2.0 * sagitta);
+        let cos_half = (radius - sagitta) / radius;
+        let center_x = 1.0 + (radius - sagitta);
+        let corner = p(center_x - radius / cos_half, 5.0);
+        let arc = NurbsCurve3::new(
+            2,
+            vec![ControlPoint3::unweighted(d), ControlPoint3::new(corner, cos_half), ControlPoint3::unweighted(a)],
+            KnotVector::clamped_uniform(3, 2),
+        )
+        .unwrap();
+        Wire::new(vec![
+            OrientedEdge::forward(Edge::line_between(v[0].clone(), v[1].clone()).unwrap()),
+            OrientedEdge::forward(Edge::line_between(v[1].clone(), v[2].clone()).unwrap()),
+            OrientedEdge::forward(Edge::line_between(v[2].clone(), v[3].clone()).unwrap()),
+            OrientedEdge::forward(Edge::new(arc, v[3].clone(), v[0].clone(), 1e-9)),
+        ])
+    };
+    for (sagitta, crosses) in [(0.5, false), (1.0 - 1e-9, false), (1.0 + 1e-3, true), (3.0, true)] {
+        let result = RevolveBuilder::revolve_wire_solid(&make(sagitta), Point3::origin(), Vec3::z(), &tol);
+        let refused = result.as_ref().err().is_some_and(|e| e.contains("crosses the axis"));
+        println!("矢 {sagitta}: {}", result.as_ref().err().map(|e| e.as_str()).unwrap_or("通った"));
+        if check_on {
+            assert_eq!(refused, crosses, "矢 {sagitta}");
+        }
+    }
+    if check_on {
+        // 1e-3 だけまたぐ形の「出た量」は厳密に 1e-3
+        let error = RevolveBuilder::revolve_wire_solid(&make(1.0 + 1e-3), Point3::origin(), Vec3::z(), &tol).unwrap_err();
+        assert!(error.contains("reaches 0.001000"), "{error}");
+    }
+}
+
+/// 直線と円弧でない稜は、判定できないので断る（4-999。標本では測らない）。
+#[test]
+fn other_curves_are_refused_by_the_axis_check() {
+    use zenith_geom::{ControlPoint3, KnotVector, NurbsCurve3};
+    if !std::env::var("ZENITH_REVOLVE_AXIS_CHECK").is_ok_and(|v| v == "1") {
+        return;
+    }
+    let p = |x: f64, z: f64| Point3::new(x, 0.0, z);
+    let (a, b, c, d) = (p(5.0, 0.0), p(8.0, 0.0), p(8.0, 10.0), p(5.0, 10.0));
+    let v: Vec<Vertex> = [a, b, c, d].into_iter().map(Vertex::from_point).collect();
+    // 3 次のベジエ（軸から離れた所を通る）
+    let cubic = NurbsCurve3::new(
+        3,
+        vec![
+            ControlPoint3::unweighted(d),
+            ControlPoint3::unweighted(p(4.0, 7.0)),
+            ControlPoint3::unweighted(p(4.0, 3.0)),
+            ControlPoint3::unweighted(a),
+        ],
+        KnotVector::clamped_uniform(4, 3),
+    )
+    .unwrap();
+    let wire = Wire::new(vec![
+        OrientedEdge::forward(Edge::line_between(v[0].clone(), v[1].clone()).unwrap()),
+        OrientedEdge::forward(Edge::line_between(v[1].clone(), v[2].clone()).unwrap()),
+        OrientedEdge::forward(Edge::line_between(v[2].clone(), v[3].clone()).unwrap()),
+        OrientedEdge::forward(Edge::new(cubic, v[3].clone(), v[0].clone(), 1e-9)),
+    ]);
+    let error = RevolveBuilder::revolve_wire_solid(&wire, Point3::origin(), Vec3::z(), &Tolerance::default()).unwrap_err();
+    assert!(error.contains("only lines and circular arcs"), "{error}");
+}
