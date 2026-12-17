@@ -1,4 +1,4 @@
-//! 頂点の面取り（HANDOVER 4-994、`ZENITH_VERTEX_CHAMFER=1`）。
+//! 頂点の面取り（HANDOVER 4-994、既定オン）。
 //!
 //! 直方体 a×b×c の角で 3 本を同じ距離 d で面取りすると、削れる体積は
 //! 3 本の楔 d²(a+b+c)/2 から、2 本ずつの重なり 3·d³/3 を引き、3 本の重なり d³/4 を
@@ -31,8 +31,8 @@ fn corner_edges(solid: &Solid, corner: Point3) -> Vec<u64> {
 
 #[test]
 fn box_corner_chamfer_matches_inclusion_exclusion() {
-    if std::env::var("ZENITH_VERTEX_CHAMFER").ok().as_deref() != Some("1") {
-        eprintln!("ZENITH_VERTEX_CHAMFER=1 でだけ見る");
+    if std::env::var("ZENITH_VERTEX_CHAMFER").ok().as_deref() == Some("0") {
+        eprintln!("ZENITH_VERTEX_CHAMFER=0 では見ない");
         return;
     }
     let (a, b, c) = (20.0, 30.0, 40.0);
@@ -66,7 +66,7 @@ fn box_corner_chamfer_matches_inclusion_exclusion() {
 
 #[test]
 fn box_corner_chamfer_refuses_past_the_shortest_edge() {
-    if std::env::var("ZENITH_VERTEX_CHAMFER").ok().as_deref() != Some("1") {
+    if std::env::var("ZENITH_VERTEX_CHAMFER").ok().as_deref() == Some("0") {
         return;
     }
     let solid = PrimitiveBuilder::make_box(20.0, 30.0, 40.0).unwrap();
@@ -79,7 +79,7 @@ fn box_corner_chamfer_refuses_past_the_shortest_edge() {
 
 #[test]
 fn rotated_box_corner_chamfer_keeps_the_closed_form() {
-    if std::env::var("ZENITH_VERTEX_CHAMFER").ok().as_deref() != Some("1") {
+    if std::env::var("ZENITH_VERTEX_CHAMFER").ok().as_deref() == Some("0") {
         return;
     }
     use zenith_algo::BrepTransform;
@@ -99,7 +99,7 @@ fn rotated_box_corner_chamfer_keeps_the_closed_form() {
 
 #[test]
 fn holed_box_corner_chamfer_leaves_the_bore_alone() {
-    if std::env::var("ZENITH_VERTEX_CHAMFER").ok().as_deref() != Some("1") {
+    if std::env::var("ZENITH_VERTEX_CHAMFER").ok().as_deref() == Some("0") {
         return;
     }
     use zenith_algo::{BooleanEngine, BooleanOpType, BrepTransform};
@@ -126,7 +126,7 @@ fn holed_box_corner_chamfer_leaves_the_bore_alone() {
 
 #[test]
 fn all_twelve_box_edges_chamfer_at_once() {
-    if std::env::var("ZENITH_VERTEX_CHAMFER").ok().as_deref() != Some("1") {
+    if std::env::var("ZENITH_VERTEX_CHAMFER").ok().as_deref() == Some("0") {
         return;
     }
     use zenith_algo::vertex_blend::chamfer_edges_by_cuts;
@@ -173,7 +173,7 @@ fn slanted_prism() -> Solid {
 
 #[test]
 fn slanted_prism_corner_and_all_edges() {
-    if std::env::var("ZENITH_VERTEX_CHAMFER").ok().as_deref() != Some("1") {
+    if std::env::var("ZENITH_VERTEX_CHAMFER").ok().as_deref() == Some("0") {
         return;
     }
     use zenith_algo::vertex_blend::chamfer_edges_by_cuts;
@@ -207,7 +207,7 @@ fn edge_blender_chamfer_edges_falls_back_to_cuts_at_a_corner() {
     let ids = corner_edges(&solid, Point3::new(0.0, 0.0, 0.0));
     let list: Vec<(u64, f64)> = ids.iter().map(|id| (*id, 2.0)).collect();
     let result = EdgeBlender::chamfer_edges(&solid, &list);
-    if std::env::var("ZENITH_VERTEX_CHAMFER").ok().as_deref() != Some("1") {
+    if std::env::var("ZENITH_VERTEX_CHAMFER").ok().as_deref() == Some("0") {
         // 口オフでは、これまでどおり 2 本目で断られる（4-990）
         assert!(result.is_err());
         return;

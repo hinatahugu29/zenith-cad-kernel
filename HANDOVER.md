@@ -69264,7 +69264,7 @@ workspace のテスト（計測済み）: 口オン 849/0、口オフ 849/0（�
 口オンの全体検証 `chflush_on2`（計測済み）: 851 passed / 0 failed、H8 1.551149 / 7.805801 / 2.295747、contact 175/8、fillet 839/10/0、上限 849/0/0、門は緑（contact quick を飛ばした）。**既定オンにする**（`ZENITH_CHAMFER_FLUSH=0` で切る）。既定の全体検証は `chflush_default`。
 
 既定の全体検証 `chflush_default`（計測済み）: 851 passed / 0 failed、H8 1.551149 / 7.805801 / 2.295747、contact 175/8、fillet 839/10/0、上限 849/0/0、門は緑（contact quick を飛ばした）。4-993 は既定オンで確定。
-### 4-994. **頂点の面取り（既定オフ `ZENITH_VERTEX_CHAMFER=1`）**（2026年12月7日）
+### 4-994. **頂点の面取り（既定オン、`ZENITH_VERTEX_CHAMFER=0` で切る）**（2026年12月7日）
 
 4-990 の続き。同じ大きさの面取りが角で出会う形を作る。新しいモジュール `vertex_blend`（`EdgeBlender` の道には入れていない）。
 
@@ -69297,7 +69297,12 @@ workspace のテスト（計測済み、作業ツリー `claude/vertex-blend` �
 - H8 1.551149 / 7.805801 / 2.295747、contact 175/8、fillet 839/10/0、上限 849/0/0。
 - 門は緑（contact quick は飛ばした）。
 
-次は口オンの全体検証 `vblend_on`。
+口オンの全体検証 `vblend_on`（計測済み、2026年12月17日）:
+- テスト: 858 passed / 0 failed、TEST_RC=0。
+- H8 1.551149 / 7.805801 / 2.295747、contact 175/8（「未実装」0、非多様体 0）、fillet 839/10/0、上限 849/0/0。
+- 門は緑（contact quick は飛ばした）。
+
+**既定オンへの昇格（2026年12月17日）**: スイッチを `map_or(true, |v| v != "0")` に変えた。テストは `ZENITH_VERTEX_CHAMFER=0` のときだけ飛ばす。単独のテスト `vertex_chamfer_box_test` は 7/0。既定での全体検証は `vblend_default`。
 
 ### 4-1001. **【誤答】箱の 12 本を `fillet_edges` で丸めると、既定で半分しか丸めずに返す（未修正、2026年12月16日の報告）**
 

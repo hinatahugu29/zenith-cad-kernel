@@ -1,4 +1,4 @@
-//! 頂点の面取り（4-994、既定オフ `ZENITH_VERTEX_CHAMFER=1`）。
+//! 頂点の面取り（4-994、既定オン、`ZENITH_VERTEX_CHAMFER=0` で切る）。
 //!
 //! 稜を 1 本ずつ面取りする `EdgeBlender` では、同じ距離の面取りが角で出会う形
 //! （いちばんよくある使い方）は作れなかった（4-990）。2 本目の端が 1 本目の面取りの
@@ -23,7 +23,7 @@ use zenith_topo::{Edge, Face, FaceGeometry, Orientation, OrientedEdge, Shell, So
 
 /// 既定オフの口（4-994）
 pub fn vertex_chamfer_enabled() -> bool {
-    std::env::var("ZENITH_VERTEX_CHAMFER").is_ok_and(|v| v == "1")
+    std::env::var("ZENITH_VERTEX_CHAMFER").map_or(true, |v| v != "0")
 }
 
 fn outward_normal(face: &Face) -> Option<Vec3> {
@@ -152,7 +152,7 @@ fn trimmed_surface_clear(face: &Face, surface: &zenith_geom::NurbsSurface3, s: &
 /// 角の面取りを施す。`edge_ids` は角の頂点に集まる稜すべて（3 本）。
 pub fn chamfer_vertex(solid: &Solid, edge_ids: &[u64], distance: f64) -> Result<Solid, String> {
     if !vertex_chamfer_enabled() {
-        return Err("Vertex chamfer is off (ZENITH_VERTEX_CHAMFER=1 turns it on)".into());
+        return Err("Vertex chamfer is off (ZENITH_VERTEX_CHAMFER=0 turned it off)".into());
     }
     if !(distance > 0.0) || !distance.is_finite() {
         return Err(format!("Chamfer distance must be positive, got {distance}"));
@@ -201,7 +201,7 @@ pub fn chamfer_vertex(solid: &Solid, edge_ids: &[u64], distance: f64) -> Result<
 /// 留め継ぎで出会う。直方体の 12 本を一度に、なども同じ道。
 pub fn chamfer_edges_by_cuts(solid: &Solid, edges: &[(u64, f64)]) -> Result<Solid, String> {
     if !vertex_chamfer_enabled() {
-        return Err("Vertex chamfer is off (ZENITH_VERTEX_CHAMFER=1 turns it on)".into());
+        return Err("Vertex chamfer is off (ZENITH_VERTEX_CHAMFER=0 turned it off)".into());
     }
     let (shared, ids) = share_edge_ids(solid);
     let mut list: Vec<(u64, f64)> = Vec::new();
