@@ -69302,7 +69302,7 @@ workspace のテスト（計測済み、作業ツリー `claude/vertex-blend` �
 - H8 1.551149 / 7.805801 / 2.295747、contact 175/8（「未実装」0、非多様体 0）、fillet 839/10/0、上限 849/0/0。
 - 門は緑（contact quick は飛ばした）。
 
-**既定オンへの昇格（2026年12月17日）**: スイッチを `map_or(true, |v| v != "0")` に変えた。テストは `ZENITH_VERTEX_CHAMFER=0` のときだけ飛ばす。単独のテスト `vertex_chamfer_box_test` は 7/0。既定での全体検証は `vblend_default`。
+**既定オンへの昇格（2026年12月17日）**: スイッチを `map_or(true, |v| v != "0")` に変えた。テストは `ZENITH_VERTEX_CHAMFER=0` のときだけ飛ばす。単独のテスト `vertex_chamfer_box_test` は 7/0。既定での全体検証 `vblend_default`（計測済み、2026年12月18日）: テスト 858/0、H8 1.551149 / 7.805801 / 2.295747、contact 175/8、fillet 839/10/0、上限 849/0/0、門は緑（contact quick は飛ばした）。4-994 は完了。
 
 ### 4-1001. **【誤答】箱の 12 本を `fillet_edges` で丸めると、既定で半分しか丸めずに返す（未修正、2026年12月16日の報告）**
 
