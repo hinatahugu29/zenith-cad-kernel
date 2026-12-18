@@ -69324,7 +69324,7 @@ workspace のテスト（計測済み、作業ツリー `claude/vertex-blend` �
 
 4-994 の口オン検証（`vblend_on`）が終わったら、4-995 以降より先にこれを直す。
 
-**本線への取り込み（2026年12月18日）**: 別のセッションのブランチ `claude/fillet-skip-rebuilt` から 985c152、e44b33d、41ce839 を cherry-pick した。衝突は無かった。口は `ZENITH_FILLET_EDGES_FOLLOW_REBUILT`（既定オフ）。単独のテスト `fillet_edges_rebuilt_test` は口オフ・口オンとも 3/0。口オフの全体検証は `frebuilt`。
+**本線への取り込み（2026年12月18日）**: 別のセッションのブランチ `claude/fillet-skip-rebuilt` から 985c152、e44b33d、41ce839 を cherry-pick した。衝突は無かった。口は `ZENITH_FILLET_EDGES_FOLLOW_REBUILT`（既定オフ）。単独のテスト `fillet_edges_rebuilt_test` は口オフ・口オンとも 3/0。口オフの全体検証 `frebuilt`（計測済み、2026年12月18日）: テスト 863/0、H8 1.551149 / 7.805801 / 2.295747、contact 175/8、fillet 839/10/0、上限 849/0/0、門は緑（contact quick は飛ばした）。次は口オンの `frebuilt_on`。
 
 ### 4-1004. **【誤答】箱 − 角に寄せた周期球が、まったく削らずに Ok を返す（未修正、2026年12月16日の報告）**
 
