@@ -1974,4 +1974,4 @@ contact 探針に丸めの面（同軸の円柱・同心の球・継ぎ目をま
 ---
 *最新の状態は [`README.md`](README.md)、履歴は [`HANDOVER.md`](HANDOVER.md) にあります。*
 
-**稜の丸めで切り詰められた稜を追う**（4-1001、既定オフ `ZENITH_FILLET_EDGES_FOLLOW_REBUILT=1`）: `fillet_edges` で箱の稜をまとめて丸めると半分しか丸めずに返す誤答を直す。行き先を確かめられない稜は断る。全体検証はまだ。
+**稜の丸めで切り詰められた稜を追う**（4-1001、既定オン、`ZENITH_FILLET_EDGES_FOLLOW_REBUILT=0` で切る）: `fillet_edges` で箱の稜をまとめて丸めると半分しか丸めずに返す誤答を直す。行き先を確かめられない稜は断る。口オフ・口オンの全体検証は緑（863/0）。既定での検証は `frebuilt_default`。

@@ -217,7 +217,7 @@ impl EdgeBlender {
         let mut current = solid.clone();
         // 前の丸めの鎖が一緒に丸めて消した稜と、その半径（4-947）
         let mut consumed: Vec<(u64, f64)> = Vec::new();
-        // 4-1001（既定オフ `ZENITH_FILLET_EDGES_FOLLOW_REBUILT=1`）: 丸めのあとで消えた
+        // 4-1001（既定オン、`ZENITH_FILLET_EDGES_FOLLOW_REBUILT=0` で切る）: 丸めのあとで消えた
         // 元の稜の行き先を確かめる。同じ直線・円の上に 1 本だけ残っていれば作り直し
         // （追って丸める）、2 本以上なら割れた（断る）、何も残らなければ丸めで消えた、
         // 直線でも円でもなければ確かめられない（断る）。頼まれていない元の稜が丸めで
@@ -2489,7 +2489,7 @@ fn edge_ids(solid: &Solid) -> Vec<u64> {
 /// `fillet_edges` で、隣の丸めに切り詰められて ID が変わった直線の稜を追うか
 /// （4-1001、既定オフ）。追わないと 4-947 がそれを「丸め済み」として飛ばす。
 fn follow_rebuilt_enabled() -> bool {
-    std::env::var("ZENITH_FILLET_EDGES_FOLLOW_REBUILT").is_ok_and(|v| v == "1")
+    std::env::var("ZENITH_FILLET_EDGES_FOLLOW_REBUILT").map_or(true, |v| v != "0")
 }
 
 /// 消えた稜の行き先（4-1001）

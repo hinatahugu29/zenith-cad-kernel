@@ -1,5 +1,5 @@
-//! 箱の 12 本の稜を fillet_edges で全部丸める（HANDOVER 4-1001、既定オフ
-//! `ZENITH_FILLET_EDGES_FOLLOW_REBUILT=1`）。1 本丸めると隣の稜は切り詰められて
+//! 箱の 12 本の稜を fillet_edges で全部丸める（HANDOVER 4-1001、既定オン
+//! `ZENITH_FILLET_EDGES_FOLLOW_REBUILT=0` で切る）。1 本丸めると隣の稜は切り詰められて
 //! ID が変わる。4-947（既定オン）はそれを「丸め済み」として飛ばしていたので、
 //! 口オフでは 12 本のうち 4 本しか丸めずに返す（面 14、削れはおよそ半分）。
 //! 口オンでは、同じ直線の上に残った新しい稜を追って丸める。削れる量は角を球に
@@ -9,7 +9,7 @@ use zenith_algo::{EdgeBlender, MassCalculator, PrimitiveBuilder};
 use zenith_tess::TessellationParams;
 
 fn port_on() -> bool {
-    std::env::var("ZENITH_FILLET_EDGES_FOLLOW_REBUILT").is_ok_and(|v| v == "1")
+    std::env::var("ZENITH_FILLET_EDGES_FOLLOW_REBUILT").map_or(true, |v| v != "0")
 }
 
 #[test]
