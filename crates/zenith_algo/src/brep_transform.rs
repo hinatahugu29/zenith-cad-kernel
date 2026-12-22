@@ -458,11 +458,11 @@ fn transform_control_point(control_point: ControlPoint3, transform: &Transform3)
 }
 
 fn keep_edge_ids_enabled() -> bool {
-    std::env::var("ZENITH_KEEP_EDGE_IDS").is_ok_and(|v| v == "1")
+    std::env::var("ZENITH_KEEP_EDGE_IDS").map_or(true, |v| v != "0")
 }
 
-/// 動かした立体で、元の立体が共有していた稜を 1 つの ID にまとめる（4-995、既定オフ
-/// `ZENITH_KEEP_EDGE_IDS=1`）。面ごとに写すと `Edge::new` が稜ごとに新しい ID を振り、
+/// 動かした立体で、元の立体が共有していた稜を 1 つの ID にまとめる（4-995、既定オン、
+/// `ZENITH_KEEP_EDGE_IDS=0` で切る）。面ごとに写すと `Edge::new` が稜ごとに新しい ID を振り、
 /// 2 枚の面が共有する稜が別々の ID になっていた。元の ID をそのまま使うと、同じ立体の
 /// 写しどうしが同じ ID を持ち、ブーリアンが取り違える。だから 1 回の移動ごとに、
 /// 元の ID 1 つに新しい ID 1 つを当てる（並びは写す前と同じなので位置で対応が取れる）。

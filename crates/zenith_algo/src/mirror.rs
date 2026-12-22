@@ -26,7 +26,7 @@ impl MirrorBuilder {
             mirrored_inners.push(Self::mirror_shell(inner, plane_origin, n, tol)?);
         }
 
-        // 共有稜を 1 つの ID にまとめる（4-995、既定オフ `ZENITH_KEEP_EDGE_IDS=1`）
+        // 共有稜を 1 つの ID にまとめる（4-995、既定オン、`ZENITH_KEEP_EDGE_IDS=0` で切る）
         let new_solid = crate::brep_transform::share_copied_ids(
             solid,
             Solid::new(mirrored_outer, mirrored_inners),

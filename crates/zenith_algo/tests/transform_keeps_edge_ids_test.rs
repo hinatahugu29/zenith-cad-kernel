@@ -1,5 +1,5 @@
 //! 動かした立体でも、2 枚の面が共有する稜は 1 つの ID（元とは別の ID）（HANDOVER 4-995、
-//! `ZENITH_KEEP_EDGE_IDS=1`）。口オフでは、回した直方体の角に ID が 6 つ出ていた。
+//! 既定オン、`ZENITH_KEEP_EDGE_IDS=0` で切る）。口オフでは、回した直方体の角に ID が 6 つ出ていた。
 
 use zenith_algo::{BrepTransform, EdgeBlender, MassCalculator, PrimitiveBuilder};
 use zenith_math::{Transform3, Vec3};
@@ -24,7 +24,7 @@ fn volume(solid: &Solid) -> f64 {
 
 #[test]
 fn moved_box_keeps_twelve_shared_edges_and_chamfers_alike() {
-    let on = std::env::var("ZENITH_KEEP_EDGE_IDS").ok().as_deref() == Some("1");
+    let on = std::env::var("ZENITH_KEEP_EDGE_IDS").map_or(true, |v| v != "0");
     let solid = PrimitiveBuilder::make_box(20.0, 30.0, 40.0).unwrap();
     let base = ids(&solid);
     assert_eq!(base.len(), 12);
@@ -58,7 +58,7 @@ fn moved_box_keeps_twelve_shared_edges_and_chamfers_alike() {
 fn mirrored_box_keeps_one_id_per_shared_edge() {
     use zenith_algo::{EdgeBlender, MassCalculator, MirrorBuilder, PrimitiveBuilder};
     use zenith_math::{Point3, Tolerance, Vec3};
-    let on = std::env::var("ZENITH_KEEP_EDGE_IDS").is_ok_and(|v| v == "1");
+    let on = std::env::var("ZENITH_KEEP_EDGE_IDS").map_or(true, |v| v != "0");
     let tol = Tolerance::default();
     let params = zenith_tess::TessellationParams::default();
     let original = PrimitiveBuilder::make_box(20.0, 30.0, 40.0).unwrap();
@@ -87,7 +87,7 @@ fn mirrored_box_keeps_one_id_per_shared_edge() {
 fn patterned_copies_keep_their_own_shared_ids() {
     use zenith_algo::PatternBuilder;
     use zenith_math::Point3;
-    let on = std::env::var("ZENITH_KEEP_EDGE_IDS").ok().as_deref() == Some("1");
+    let on = std::env::var("ZENITH_KEEP_EDGE_IDS").map_or(true, |v| v != "0");
     let solid = PrimitiveBuilder::make_box(20.0, 30.0, 40.0).unwrap();
     let base = ids(&solid);
     let mut all = vec![
