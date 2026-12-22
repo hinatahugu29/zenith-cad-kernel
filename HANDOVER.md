@@ -69398,5 +69398,5 @@ workspace のテスト（計測済み、作業ツリー `claude/vertex-blend` �
 **本線への取り込み（2026年12月20日）**: 別のセッションのブランチ `claude/transform-ids` から c2a9736、e53236b、2a34fbe、2c5a697 を cherry-pick した。衝突は無かった。
 - 単独のテスト `transform_keeps_edge_ids_test` は、口オフ・口オンとも 3/0。
 - 向こうのブランチで測った workspace テスト（当時の本線）は、オフ・オンとも 852/0。
-- 口オフの全体検証は `keepids`。
+- 口オフの全体検証 `keepids`（計測済み、2026年12月22日。PC の再起動で 1 回目が止まったのでやり直した）: テスト 866/0、H8 1.551149 / 7.805801 / 2.295747、contact 175/8、fillet 839/10/0、上限 849/0/0、門は緑（contact quick は飛ばした）。次は口オンの `keepids_on`。
 
