@@ -284,7 +284,7 @@ impl ExtrudeBuilder {
             }
         }
 
-        // 4-996（既定オフ `ZENITH_PROFILE_CAP_NORMAL=1`）: 蓋の平面を輪郭の
+        // 4-996（既定オン、`ZENITH_PROFILE_CAP_NORMAL=0` で切る）: 蓋の平面を輪郭の
         // 平面から取る。輪郭の法線が押し出し方向と逆なら、輪郭を裏返す。
         let profile_normal = if profile_cap_normal_enabled() {
             let n = wire_normal(outer_wire).ok_or("Extrude profile has no plane normal")?;
@@ -524,7 +524,7 @@ fn newell_normal(corners: &[Point3]) -> Option<Vec3> {
 }
 
 fn profile_cap_normal_enabled() -> bool {
-    std::env::var("ZENITH_PROFILE_CAP_NORMAL").is_ok_and(|v| v == "1")
+    std::env::var("ZENITH_PROFILE_CAP_NORMAL").map_or(true, |v| v != "0")
 }
 
 /// 輪郭の法線。稜を回る向きに各 8 点ずつ取り、Newell の方法で求める

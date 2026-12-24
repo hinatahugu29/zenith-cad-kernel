@@ -1,5 +1,5 @@
 //! 斜めの押し出しと、輪郭の回りと逆向きの押し出し（HANDOVER 4-996、
-//! 既定オフ `ZENITH_PROFILE_CAP_NORMAL=1`）。蓋の平面は輪郭の平面から取る。
+//! 既定オン、`ZENITH_PROFILE_CAP_NORMAL=0` で切る）。蓋の平面は輪郭の平面から取る。
 //! 体積の閉じた式: 輪郭の面積 × 押し出し方向の輪郭の法線への成分。
 use zenith_algo::{ExtrudeBuilder, MassCalculator};
 use zenith_math::{Point3, Tolerance, Vec3};
@@ -22,7 +22,7 @@ fn rect(u: Vec3, v: Vec3, a: f64, b: f64) -> Vec<Point3> {
 }
 
 fn port_on() -> bool {
-    std::env::var("ZENITH_PROFILE_CAP_NORMAL").is_ok_and(|v| v == "1")
+    std::env::var("ZENITH_PROFILE_CAP_NORMAL").map_or(true, |v| v != "0")
 }
 
 #[test]
