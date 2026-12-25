@@ -69426,5 +69426,5 @@ workspace のテスト（計測済み、作業ツリー `claude/vertex-blend` �
 **本線への取り込み（2026年12月25日）**: 別のセッションのブランチ `claude/rim-chamfer`（付け直したもの）から 0e46af8、ae7ef92、258e1e3 を cherry-pick した。衝突は無かった。
 - 向こうの記録（口オン）: d=0.5〜9.9 の体積が Pappus の式と 4.29e-12 以内で合う。
 - 単独のテスト `rim_chamfer_edges_test` は、口オフ・口オンとも 4/0。`vertex_chamfer_box_test` は口オンで 7/0。
-- 口オフの全体検証は `skipcons`。
+- 口オフの全体検証 `skipcons`（計測済み、2026年12月25日）: テスト 874/0、H8 1.551149 / 7.805801 / 2.295747、contact 175/8、fillet 839/10/0、上限 849/0/0、門は緑（contact quick は飛ばした）。次は口オンの `skipcons_on`。
 
