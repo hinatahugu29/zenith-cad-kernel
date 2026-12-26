@@ -1,5 +1,5 @@
 //! 円弧 4 本の円柱の縁を chamfer_edges でまとめて面取りする（HANDOVER 4-997、
-//! 既定オフ `ZENITH_CHAMFER_EDGES_SKIP_CONSUMED=1`）。1 本目の面取りが縁を
+//! 既定オン、`ZENITH_CHAMFER_EDGES_SKIP_CONSUMED=0` で切る）。1 本目の面取りが縁を
 //! 一周削るので、残りの 3 本は同じ幅なら飛ばす。体積は Pappus の式
 //! 2π(R − d/3)·d²/2 と比べる。
 use zenith_algo::{EdgeBlender, MassCalculator, PrimitiveBuilder};
@@ -7,7 +7,7 @@ use zenith_geom::Curve3;
 use zenith_tess::TessellationParams;
 
 fn port_on() -> bool {
-    std::env::var("ZENITH_CHAMFER_EDGES_SKIP_CONSUMED").is_ok_and(|v| v == "1")
+    std::env::var("ZENITH_CHAMFER_EDGES_SKIP_CONSUMED").map_or(true, |v| v != "0")
 }
 
 fn top_rim(solid: &zenith_topo::Solid, radius: f64, height: f64) -> Vec<u64> {

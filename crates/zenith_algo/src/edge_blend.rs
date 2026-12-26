@@ -312,8 +312,8 @@ impl EdgeBlender {
     /// 同じく面取りを順に施す
     pub fn chamfer_edges(solid: &Solid, edges: &[(u64, f64)]) -> Result<Solid, String> {
         let mut current = solid.clone();
-        // 前の面取りの鎖が一緒に削って消した稜と、その幅（4-997、既定オフ
-        // `ZENITH_CHAMFER_EDGES_SKIP_CONSUMED=1`。フィレットの 4-947 と同じ形）
+        // 前の面取りの鎖が一緒に削って消した稜と、その幅（4-997、既定オン、
+        // `ZENITH_CHAMFER_EDGES_SKIP_CONSUMED=0` で切る。フィレットの 4-947 と同じ形）
         let skip = chamfer_skip_consumed_enabled();
         // 1 本ずつで断られたら、角で出会う面取り（4-994）として全部を平面の切り落としで
         let fallback = |err: String| -> Result<Solid, String> {
@@ -2727,7 +2727,7 @@ fn on_line(a: Point3, b: Point3, p: Point3) -> bool {
 
 /// `fillet_edges` で、前の鎖が同じ半径で丸めて消した稜を飛ばすか（4-947、既定オン）
 fn chamfer_skip_consumed_enabled() -> bool {
-    std::env::var("ZENITH_CHAMFER_EDGES_SKIP_CONSUMED").is_ok_and(|v| v == "1")
+    std::env::var("ZENITH_CHAMFER_EDGES_SKIP_CONSUMED").map_or(true, |v| v != "0")
 }
 
 fn skip_consumed_enabled() -> bool {
