@@ -150,7 +150,7 @@ impl RevolveBuilder {
         if !wire.is_closed(tol) {
             return Err("Revolve solid requires a closed wire".to_string());
         }
-        // 4-998（既定オフ `ZENITH_REVOLVE_ORIENT=1`）: 一周の組み立ては、輪郭の
+        // 4-998（既定オン、`ZENITH_REVOLVE_ORIENT=0` で切る）: 一周の組み立ては、輪郭の
         // 法線が回る向きと逆のときに外向きの面になる。逆でなければ輪郭を逆に回る。
         if let Some(err) = profile_crosses_axis(wire, axis_origin, axis_dir, tol) {
             return Err(err);
@@ -201,7 +201,7 @@ impl RevolveBuilder {
             }
             rotated_vertices.push(v_row);
         }
-        // 4-1000（既定オフ `ZENITH_REVOLVE_ON_AXIS=1`）: 軸の上の頂点は回しても
+        // 4-1000（既定オン、`ZENITH_REVOLVE_ON_AXIS=0` で切る）: 軸の上の頂点は回しても
         // 動かないので、全部の段で同じ頂点を使う（円錐の頂点と同じ扱い）。
         let on_axis_port = revolve_on_axis_enabled();
         let on_axis: Vec<bool> = wire
@@ -405,7 +405,7 @@ impl RevolveBuilder {
         if !wire.is_closed(tol) {
             return Err("Revolve solid requires a closed wire".to_string());
         }
-        // 4-998（既定オフ `ZENITH_REVOLVE_ORIENT=1`）: 部分回転の組み立ては、
+        // 4-998（既定オン、`ZENITH_REVOLVE_ORIENT=0` で切る）: 部分回転の組み立ては、
         // 輪郭の法線が回る向きと同じときに外向きの面になる。
         if let Some(err) = profile_crosses_axis(wire, axis_origin, axis_dir, tol) {
             return Err(err);
@@ -720,7 +720,7 @@ fn create_cap_face(
 }
 
 fn revolve_orient_enabled() -> bool {
-    std::env::var("ZENITH_REVOLVE_ORIENT").is_ok_and(|v| v == "1")
+    std::env::var("ZENITH_REVOLVE_ORIENT").map_or(true, |v| v != "0")
 }
 
 /// 組み立てが外向きの面になる回りの輪郭を返す（向きがもう合っていれば None）。
@@ -779,10 +779,10 @@ fn oriented_profile(
 }
 
 fn revolve_axis_check_enabled() -> bool {
-    std::env::var("ZENITH_REVOLVE_AXIS_CHECK").is_ok_and(|v| v == "1")
+    std::env::var("ZENITH_REVOLVE_AXIS_CHECK").map_or(true, |v| v != "0")
 }
 
-/// 4-999（既定オフ `ZENITH_REVOLVE_AXIS_CHECK=1`）: 輪郭が軸をまたぐと、回した
+/// 4-999（既定オン、`ZENITH_REVOLVE_AXIS_CHECK=0` で切る）: 輪郭が軸をまたぐと、回した
 /// 立体は自分と交わる。輪郭は軸を含む平面にあるので、その平面の中で軸に
 /// 垂直な向き `side`（軸からいちばん遠い頂点の側）に測った符号付きの距離
 /// `f(p) = (p − o)·side` の最小を稜ごとに**厳密に**求め、軸の向こう側へ公差を
@@ -882,5 +882,5 @@ fn edge_min_along(curve: &NurbsCurve3, side: &Vec3, f: &dyn Fn(&Point3) -> f64) 
 }
 
 fn revolve_on_axis_enabled() -> bool {
-    std::env::var("ZENITH_REVOLVE_ON_AXIS").is_ok_and(|v| v == "1")
+    std::env::var("ZENITH_REVOLVE_ON_AXIS").map_or(true, |v| v != "0")
 }

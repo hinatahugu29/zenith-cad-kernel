@@ -1,5 +1,5 @@
-//! 回転で、輪郭の回りに依らず外向きの立体を返す（HANDOVER 4-998、既定オフ
-//! `ZENITH_REVOLVE_ORIENT=1`）。口を切ると、一周と部分回転のどちらかで体積が
+//! 回転で、輪郭の回りに依らず外向きの立体を返す（HANDOVER 4-998、既定オン、
+//! `ZENITH_REVOLVE_ORIENT=0` で切る）。口を切ると、一周と部分回転のどちらかで体積が
 //! 負（面が内向き）になる。体積は管 π(R²−r²)h × 角/2π と比べる。
 use zenith_algo::{MassCalculator, RevolveBuilder};
 use zenith_math::{Point3, Tolerance, Vec3};
@@ -19,7 +19,7 @@ fn profile(points: &[(f64, f64)], plane_y: bool) -> Wire {
 }
 
 fn port_on() -> bool {
-    std::env::var("ZENITH_REVOLVE_ORIENT").is_ok_and(|v| v == "1")
+    std::env::var("ZENITH_REVOLVE_ORIENT").map_or(true, |v| v != "0")
 }
 
 #[test]
@@ -61,14 +61,14 @@ fn both_windings_give_outward_solids() {
     }
 }
 
-/// 軸をまたぐ輪郭は断る（4-999、既定オフ `ZENITH_REVOLVE_AXIS_CHECK=1`）。
+/// 軸をまたぐ輪郭は断る（4-999、既定オン、`ZENITH_REVOLVE_AXIS_CHECK=0` で切る）。
 #[test]
 fn profile_crossing_the_axis_is_refused() {
     let tol = Tolerance::default();
     let crossing = profile(&[(-2.0, 0.0), (6.0, 0.0), (6.0, 10.0), (-2.0, 10.0)], true);
     let full = RevolveBuilder::revolve_wire_solid(&crossing, Point3::origin(), Vec3::z(), &tol);
     let part = RevolveBuilder::revolve_wire_partial_solid(&crossing, Point3::origin(), Vec3::z(), 1.0, &tol);
-    let check_on = std::env::var("ZENITH_REVOLVE_AXIS_CHECK").is_ok_and(|v| v == "1");
+    let check_on = std::env::var("ZENITH_REVOLVE_AXIS_CHECK").map_or(true, |v| v != "0");
     println!("一周: {:?}", full.as_ref().err());
     println!("1 rad: {:?}", part.as_ref().err());
     if check_on {
@@ -80,7 +80,7 @@ fn profile_crossing_the_axis_is_refused() {
     assert!(RevolveBuilder::revolve_wire_solid(&tube, Point3::origin(), Vec3::z(), &tol).is_ok());
 }
 
-/// 軸に触れる輪郭を回す（4-1000、既定オフ `ZENITH_REVOLVE_ON_AXIS=1`）。
+/// 軸に触れる輪郭を回す（4-1000、既定オン、`ZENITH_REVOLVE_ON_AXIS=0` で切る）。
 /// 軸の上に辺がある長方形 → 円柱、軸に頂点で触れる三角形 → 円錐、
 /// 軸の上に辺がある台形 → 円錐台。体積は閉じた式 × 角/2π（大きさで比べる）。
 #[test]
@@ -88,7 +88,7 @@ fn profiles_touching_the_axis() {
     let tol = Tolerance::default();
     let params = TessellationParams::default();
     let pi = std::f64::consts::PI;
-    let port = std::env::var("ZENITH_REVOLVE_ON_AXIS").is_ok_and(|v| v == "1");
+    let port = std::env::var("ZENITH_REVOLVE_ON_AXIS").map_or(true, |v| v != "0");
     let shapes: Vec<(&str, Vec<(f64, f64)>, f64)> = vec![
         ("円柱", vec![(0.0, 0.0), (6.0, 0.0), (6.0, 10.0), (0.0, 10.0)], pi * 36.0 * 10.0),
         ("円柱 逆回り", vec![(0.0, 0.0), (0.0, 10.0), (6.0, 10.0), (6.0, 0.0)], pi * 36.0 * 10.0),
@@ -142,7 +142,7 @@ fn profiles_touching_the_axis() {
 #[test]
 fn bulging_arc_is_measured_exactly() {
     use zenith_geom::{ControlPoint3, KnotVector, NurbsCurve3};
-    let check_on = std::env::var("ZENITH_REVOLVE_AXIS_CHECK").is_ok_and(|v| v == "1");
+    let check_on = std::env::var("ZENITH_REVOLVE_AXIS_CHECK").map_or(true, |v| v != "0");
     let tol = Tolerance::default();
     let make = |sagitta: f64| -> Wire {
         let p = |x: f64, z: f64| Point3::new(x, 0.0, z);
@@ -185,7 +185,7 @@ fn bulging_arc_is_measured_exactly() {
 #[test]
 fn other_curves_are_refused_by_the_axis_check() {
     use zenith_geom::{ControlPoint3, KnotVector, NurbsCurve3};
-    if !std::env::var("ZENITH_REVOLVE_AXIS_CHECK").is_ok_and(|v| v == "1") {
+    if !std::env::var("ZENITH_REVOLVE_AXIS_CHECK").map_or(true, |v| v != "0") {
         return;
     }
     let p = |x: f64, z: f64| Point3::new(x, 0.0, z);
