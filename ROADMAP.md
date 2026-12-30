@@ -1983,3 +1983,5 @@ contact 探針に丸めの面（同軸の円柱・同心の球・継ぎ目をま
 **`chamfer_edges` で前の鎖が削った稜を飛ばす**（4-997、既定オン、`ZENITH_CHAMFER_EDGES_SKIP_CONSUMED=0` で切る）: 円柱の縁の円弧 4 本をまとめて面取りできる。口オフ・口オンの全体検証は緑（874/0）。既定での検証 `skipcons_default` も緑（874/0）。
 
 **回転の向き・軸のまたぎ・軸に触れる輪郭**（4-998/4-999/4-1000、既定オン、`=0` で切る `ZENITH_REVOLVE_ORIENT` / `ZENITH_REVOLVE_AXIS_CHECK` / `ZENITH_REVOLVE_ON_AXIS`）: 体積が負の立体を返さない。軸をまたぐ輪郭は断る。軸の上の辺や頂点は回せる。口オフ・口オンの全体検証は緑（879/0）。既定での検証 `revolve3_default` も緑（879/0）。
+
+**STEP の往復を正確に**（4-1002/4-1003、既定オフ `ZENITH_STEP_EXACT_REALS` / `ZENITH_SEAM_SPREAD_NO_HOLES`）: 実数を最短の桁で書く。継ぎ目だけの外周を周期の両端へ振り分ける。全体検証はまだ。
