@@ -2,7 +2,7 @@
 //!
 //! 読み込みは p-curve を自分で作り直す。穴の無い面では継ぎ目の行きと帰りが両方 u=0 に
 //! 落ち、幅0の輪が残っていた（口オフで体積が 4.49e-10 ずれる）。
-//! `ZENITH_SEAM_SPREAD_NO_HOLES=1` のときだけ確かめる。
+//! 既定で確かめる（`ZENITH_SEAM_SPREAD_NO_HOLES=0` のときは飛ばす）。
 use zenith_algo::{MassCalculator, PrimitiveBuilder};
 use zenith_io::{StepExporter, StepImporter};
 use zenith_tess::TessellationParams;
@@ -21,7 +21,7 @@ fn seam_ends(solid: &zenith_topo::Solid) -> Vec<(f64, f64)> {
 
 #[test]
 fn periodic_sphere_keeps_its_seam_after_step() {
-    if !std::env::var("ZENITH_SEAM_SPREAD_NO_HOLES").is_ok_and(|v| v == "1") {
+    if std::env::var("ZENITH_SEAM_SPREAD_NO_HOLES").is_ok_and(|v| v == "0") {
         return;
     }
     let params = TessellationParams::default();

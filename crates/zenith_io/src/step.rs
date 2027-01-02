@@ -828,12 +828,12 @@ impl StepExporter {
 /// 一桁厳しくとってある。
 const CLOSED_SURFACE_TOLERANCE: f64 = 1e-6;
 
-/// STEP に書く実数（4-1002、既定オフ `ZENITH_STEP_EXACT_REALS=1`）。口オフは小数点以下
+/// STEP に書く実数（4-1002、既定オン、`ZENITH_STEP_EXACT_REALS=0` で切る）。口オフは小数点以下
 /// 12 桁に丸める。口オンは読み戻すと同じ f64 になる最短の桁で書く（小数点を必ず含む）。
 struct R(f64);
 
 fn step_exact_reals_enabled() -> bool {
-    std::env::var("ZENITH_STEP_EXACT_REALS").is_ok_and(|v| v == "1")
+    std::env::var("ZENITH_STEP_EXACT_REALS").map_or(true, |v| v != "0")
 }
 
 impl std::fmt::Display for R {

@@ -1075,7 +1075,7 @@ fn spread_seam_only_outer_loop(
         }
         area * 0.5
     };
-    // 穴の無い面（4-1003、既定オフ `ZENITH_SEAM_SPREAD_NO_HOLES=1`）は、穴の輪の
+    // 穴の無い面（4-1003、既定オン、`ZENITH_SEAM_SPREAD_NO_HOLES=0` で切る）は、穴の輪の
     // 代わりに「逆向きの仮の穴」を置く: 外周は表向きなら正の面積、裏向きなら負。
     let inner_sum: f64 = if no_holes {
         if orientation == Orientation::Forward { -1.0 } else { 1.0 }
@@ -1157,7 +1157,7 @@ fn spread_seam_only_outer_loop(
 /// 穴の無い面の継ぎ目だけの外周も周期の両端へ振り分ける（4-1003、既定オフ）。
 /// STEP から読み戻した周期1面の球は、外周が u=0 に落ちて幅0の輪になる。
 fn seam_spread_no_holes() -> bool {
-    std::env::var("ZENITH_SEAM_SPREAD_NO_HOLES").is_ok_and(|v| v == "1")
+    std::env::var("ZENITH_SEAM_SPREAD_NO_HOLES").map_or(true, |v| v != "0")
 }
 
 /// **継ぎ目に乗った区間の行き先を、囲む面積で決めます**（4-847。
